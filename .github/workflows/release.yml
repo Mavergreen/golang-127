@@ -136,7 +136,7 @@ jobs:
 
       - name: Install mavericks-shipyard, clang22 and Recaulk
         # shipyard installs itself via its own action, and `products:` installs each family product at
-        # its pin with what it requires (clang22 brings sdk109), at its macOS pkg's prefix under
+        # its pin with what it requires (clang22 brings sdk10-9), at its macOS pkg's prefix under
         # /usr/local/mavergreen, where the port's build scripts look for them on every host.
         uses: Mavergreen/shipyard/.github/actions/install@v1
         with:
@@ -390,7 +390,7 @@ jobs:
   # The native pkg, installed the way a user installs it, on a real Mac OS X 10.9.5 guest
   # (Mavergreen/mavericks-vm), which has no Command Line Tools. Review Focus 1 first, on the fresh
   # guest: without clang22 the pkg must refuse, naming clang22, and install nothing. Then Longboat's
-  # sdk109 and clang22 (which requires it), the pkg, and golang-port's on-target suite against the
+  # sdk10-9 and clang22 (which requires it), the pkg, and golang-port's on-target suite against the
   # installed toolchain: the trust tests, the pure-Go and cgo links, no linker warning. Then the port's
   # standalone smoke unpacks the native standalone archive under a path with a space and builds and runs
   # a pure-Go and a cgo program through it. A test's 77, its skip, is a failure here. publish waits for it. A fork's pull request gets no secrets, so cannot boot
@@ -418,7 +418,7 @@ jobs:
           name: golang-go${{ needs.version-check.outputs.line }}
           path: ${{ runner.temp }}/dist
       # The guest gets the workspace, not this runner's files: bring in this run's native pkg, clang22's
-      # pkg at the line's pin, Longboat at its CI pin (for sdk109, which clang22 requires), and the pinned
+      # pkg at the line's pin, Longboat at its CI pin (for sdk10-9, which clang22 requires), and the pinned
       # port's on-target suite. The repo's own tests ran in build; here the 10.9 git is a CLT stub, so
       # port-guards would scan this whole workspace, pkgs and port copy included, rather than the tracked files.
       - name: Bring the pkgs and the port into the workspace
@@ -429,7 +429,7 @@ jobs:
           cp "$RUNNER_TEMP/dist/go$GO_LINE-$VER-macos-x86_64.tar.gz" guest/
           cl="$(tr -d '[:space:]' < components/clang22/version)"
           sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" clang-22 "$cl" "mavericks-clang-22-native-$cl.pkg" guest/clang22
-          # Longboat is no ingredient of these pkgs, only how the guest gets sdk109: pinned for CI alone.
+          # Longboat is no ingredient of these pkgs, only how the guest gets sdk10-9: pinned for CI alone.
           lb="$(tr -d '[:space:]' < components/longboat/version)"
           sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" guest/longboat
           port="$(MAVERICKS_BUILD_ROOT="$RUNNER_TEMP/mm-build" sh build/port.sh)"
@@ -451,11 +451,11 @@ jobs:
             # stage_product.sh writes for a missing require ("<pkg name> needs <short> installed first: <url>
             # -- install it, then run this installer again."; the pkg name is golang-port's package.sh's).
             # The preinstall's stderr goes to /var/log/install.log, so read the lines this attempt added
-            # as well as installer's own. The pkg also requires sdk109 (its wrapper names it), missing too,
+            # as well as installer's own. The pkg also requires sdk10-9 (its wrapper names it), missing too,
             # and the preinstall names every missing require, so both sentences must be there.
             gominor="$(printf '%s' "$VER" | cut -d. -f1,2)"
             want="Go $gominor for Mavericks needs clang22 installed first: https://github.com/Mavergreen/clang-22/releases/latest -- install it, then run this installer again."
-            want_sdk="Go $gominor for Mavericks needs sdk109 installed first: https://github.com/Mavergreen/longboat/releases/latest -- install it, then run this installer again."
+            want_sdk="Go $gominor for Mavericks needs sdk10-9 installed first: https://github.com/Mavergreen/longboat/releases/latest -- install it, then run this installer again."
             mark="$(sudo sh -c 'if [ -f /var/log/install.log ]; then wc -l < /var/log/install.log; else echo 0; fi' | tr -d ' ')"
             if out="$(sudo installer -pkg "$npkg" -target / 2>&1)"; then
               printf '%s\n' "$out"; echo "FAIL: the native pkg installed on a guest without clang22"; exit 1
@@ -466,7 +466,7 @@ jobs:
             printf '%s\n%s\n' "$out" "$log" | grep -F "$want_sdk" \
               || { printf '%s\n' "$out" "$log" | tail -40; echo "FAIL: the refusal does not also say: $want_sdk"; exit 1; }
             [ ! -e "/usr/local/mavergreen/go$GO_LINE/bin/go" ] || { echo "FAIL: the refused install left go$GO_LINE behind"; exit 1; }
-            echo "ok   the native pkg refuses without clang22 and sdk109: $want / $want_sdk"
+            echo "ok   the native pkg refuses without clang22 and sdk10-9: $want / $want_sdk"
             sudo installer -pkg guest/longboat/longboat-*.pkg -target /
             sudo /usr/local/mavergreen/longboat/bin/longboat sdk install 10.9
             sudo installer -pkg guest/clang22/mavericks-clang-22-native-*.pkg -target /
@@ -500,7 +500,7 @@ jobs:
         id: pins
         run: echo "clang22=$(tr -d '[:space:]' < components/clang22/version)" >> "$GITHUB_OUTPUT"
       - name: Install mavericks-shipyard and clang22-cross
-        # clang22-cross brings what it requires, sdk109 (by Longboat); the cross pkg needs both.
+        # clang22-cross brings what it requires, sdk10-9 (by Longboat); the cross pkg needs both.
         uses: Mavergreen/shipyard/.github/actions/install@v1
         with:
           products: clang22-cross@${{ steps.pins.outputs.clang22 }}
