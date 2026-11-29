@@ -44,7 +44,7 @@ which install `/usr/local/mavergreen/go127` and `/usr/local/mavergreen/go127-cro
     (`go127-<version>-macos-x86_64.tar.gz`, `go127-cross-<version>-macos-arm64.tar.gz`), and asserts that
     `release-assets.sh` selects each of the three archives exactly once, so publish's `SHA256SUMS` lists each once. Then sign, appcast and conformance.
   - `on-target` (`ubuntu-latest`, `Mavergreen/mavericks-vm@v1`, PRs too): on a fresh 10.9 guest the native
-    pkg must first refuse without clang22 (and without sdk109), with shipyard's exact missing-require sentences. Then Longboat's sdk109,
+    pkg must first refuse without clang22 (and without sdk10-9), with shipyard's exact missing-require sentences. Then Longboat's sdk10-9,
     clang22 and the pkg go in, the port's `tests/on-target/run.sh` runs, and the port's `tests/standalone-smoke.sh` runs against the
     native standalone archive.
   - `modern-smoke` (`macos-26`, PRs too; fork PRs skip it, as they skip on-target): installs clang22-cross by install@v1 `products:`, and runs the port's

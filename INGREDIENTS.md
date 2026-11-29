@@ -12,7 +12,7 @@ port. An own-upstream bump cuts `<upstream>-mavericks.1`; an ingredient bump cut
 | Recaulk (librecaulk.a, prebuilt) | `components/recaulk/version` | ✅ shipyard preset (github-releases on Mavergreen/recaulk) | watched path → repackage dispatched |
 | golang-port (the trust overlay and the build chain) | `components/golang-port/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/golang-port, tags `v*`) | watched path → repackage dispatched |
 | clang22 (compiles and links everything; both pkgs require it) | `components/clang22/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/clang-22) | watched path → repackage dispatched |
-| longboat (CI only: `on-target` installs it in the 10.9 guest and runs `longboat sdk install 10.9`, because clang22's preinstall requires sdk109; nothing of it ships) | `components/longboat/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/longboat, `YYYYMMDD.N` versioning) | not a watched path: a bump re-runs CI and releases nothing |
+| longboat (CI only: `on-target` installs it in the 10.9 guest and runs `longboat sdk install 10.9`, because clang22's preinstall requires sdk10-9; nothing of it ships) | `components/longboat/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/longboat, `YYYYMMDD.N` versioning) | not a watched path: a bump re-runs CI and releases nothing |
 | curl.se CA bundle | `vendor/cacert.pem`, hash-pinned by `CA_SHA256` in `line.env` | ❌ **untrackable — manual refresh** (see below) | both are watched paths → repackage dispatched when the refresh lands |
 | Bootstrap Go (builds the toolchain) | `go-version: '1.27.x'` on `actions/setup-go` in `.github/workflows/release.yml` | ✅ github-actions `uses-with`, **capped to this line** (`<1.28`) | `release.yml` is not a watched path, so cut the repackage deliberately |
 | MacOSX10.9 SDK, Sparkle framework | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` is a *moving* tag, so content moves without any path changing (see below) |
@@ -75,11 +75,11 @@ auto-repackage anything downstream — cut those repackages by hand when they ma
 ## The cross toolchain takes its SDK from Longboat
 
 The 10.9 SDK is Apple's, so neither pkg carries it. The cross tree's `SDKs` is a link to
-`../sdk109/SDKs`, which `sudo longboat sdk install 10.9` fills. Every darwin/amd64 binary is external-linked against it, so
-both pkgs require `sdk109`, and neither requires Longboat: sdk109 is what the wrapper uses, however it was installed (maintainer
-ruling 2026-11-20, check at use). Consumers get sdk109 from install@v1 with `products: go127-cross@<tag>`. Should `sdk109` go missing later,
+`../sdk10-9/SDKs`, which `sudo longboat sdk install 10.9` fills. Every darwin/amd64 binary is external-linked against it, so
+both pkgs require `sdk10-9`, and neither requires Longboat: sdk10-9 is what the wrapper uses, however it was installed (maintainer
+ruling 2026-11-20, check at use). Consumers get sdk10-9 from install@v1 with `products: go127-cross@<tag>`. Should `sdk10-9` go missing later,
 `mavericks-cross-clang` stops at its first use and names that command. The build itself reaches the
-SDK at sdk109's installed prefix (golang-port's PORT.md, "Fixed C-toolchain paths").
+SDK at sdk10-9's installed prefix (golang-port's PORT.md, "Fixed C-toolchain paths").
 
 ## Conformance deviations
 
