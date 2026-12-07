@@ -73,7 +73,7 @@ jobs:
       line: ${{ steps.p.outputs.line }}
       version: ${{ steps.p.outputs.version }}
       mode: ${{ steps.p.outputs.mode }}
-      any_publish: ${{ steps.p.outputs.any_publish }}
+      publish: ${{ steps.p.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -101,8 +101,7 @@ jobs:
           [ "$GITHUB_EVENT_NAME" = push ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || rel=no
           sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product "go$line" --version "$full" --sha "$GITHUB_SHA" --mode "$mode" --publishing "$rel"
           echo "line $line -> $full (mode=$mode publish=$rel)"
-          { echo "line=$line"; echo "version=$full"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
-          if [ "$rel" = yes ]; then echo "any_publish=true" >> "$GITHUB_OUTPUT"; else echo "any_publish=false" >> "$GITHUB_OUTPUT"; fi
+          { echo "line=$line"; echo "version=$full"; echo "mode=$mode"; echo "publish=$rel"; } >> "$GITHUB_OUTPUT"
 
 
   build:
@@ -298,7 +297,7 @@ jobs:
             --out dist/RELEASE_NOTES.md
 
       - name: EdDSA-sign both .pkgs + generate both Sparkle appcasts
-        if: needs.version-check.outputs.any_publish == 'true'
+        if: needs.version-check.outputs.publish == 'yes'
         shell: bash   # -eo pipefail: a failing ls must not hand head an empty list
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
@@ -368,7 +367,7 @@ jobs:
       # Gated like the signing step: a non-publishing build has no appcast, and this is a question
       # about a release, not about a build.
       - name: Artifact conformance
-        if: needs.version-check.outputs.any_publish == 'true'
+        if: needs.version-check.outputs.publish == 'yes'
         shell: bash   # -eo pipefail: artifact-facts.sh dying must fail the step, not shorten the stream
         run: |
           sh "$SHIPYARD_SCRIPTS/artifact-facts.sh" dist "${{ needs.version-check.outputs.version }}" \
@@ -485,7 +484,7 @@ jobs:
   # with a space by the port's standalone smoke. One short job; publish waits for it.
   modern-smoke:
     needs: [version-check, build]
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.version-check.outputs.publish == 'yes'
     runs-on: macos-26
     permissions:
       contents: read
@@ -540,7 +539,7 @@ jobs:
   # everything publish attaches.
   scan:
     needs: [version-check, build]
-    if: always() && (needs.version-check.outputs.any_publish == 'true')   # a build that fails after signing left logs too; scan them
+    if: always() && (needs.version-check.outputs.publish == 'yes')   # a build that fails after signing left logs too; scan them
     permissions:
       actions: read     # this run's job logs
       contents: read
@@ -552,7 +551,7 @@ jobs:
 
   publish:
     needs: [version-check, build, scan, on-target, modern-smoke]
-    if: needs.version-check.outputs.any_publish == 'true'
+    if: needs.version-check.outputs.publish == 'yes'
     permissions:
       contents: write
     uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
