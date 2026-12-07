@@ -81,6 +81,10 @@ ruling 2026-11-20, check at use). Consumers get sdk10-9 from install@v1 with `pr
 `mavericks-cross-clang` stops at its first use and names that command. The build itself reaches the
 SDK at sdk10-9's installed prefix (golang-port's PORT.md, "Fixed C-toolchain paths").
 
+## Trust
+
+- trust: keychain-union: tests/trust/smoke-trust.sh
+
 ## Conformance deviations
 
 - sdk-pin:*/src/debug/dwarf/testdata/typedef.macho*: upstream Go's DWARF test fixtures, Mach-O objects the Go team compiled long ago; shipped verbatim as source-tree testdata and never run as a program
