@@ -13,10 +13,13 @@ most users install. The cross variant's own, different minimum (macOS 13 or late
 carry a 10.9 floor) lives only in `go127-cross.xml`, via its own `sign_and_appcast.sh --min-os`
 argument -- the notes describe the product, each appcast describes the artifact it serves.
 
-A release's own notes are a directory named for its tag, `<full-version>/`. Each file in
+A release's own notes go in `next/` until it ships: the release that publishes them picks up the entries added there
+since the previous tag, and shipyard refuses a directory named for a tag that does not exist yet. Older releases'
+notes are directories named for their tags, `<full-version>/`. Each file in
 `changes/` is one sentence the generator lists under "What changed", in name order (so a numeric
 prefix orders them), each passing shipyard's `check-release-sentence.sh`. Each `requires/<short>`
-file holds the minimum version of a product to install first, listed under "Before you update".
+file holds the minimum version of a product to install first, listed under "Before you update", as does a
+`rebuild` sentence.
 
 An older form, a file named `<full-version>.md` (e.g. `1.27.1-mavericks.1.md`), is OPTIONAL hand-written
 prose for that one release. When present, it is inserted verbatim right after the generated
