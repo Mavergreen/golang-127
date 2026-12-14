@@ -426,11 +426,9 @@ jobs:
           mkdir -p guest
           cp "$RUNNER_TEMP"/dist/golang-*-native-mavericks.*.pkg guest/
           cp "$RUNNER_TEMP/dist/go$GO_LINE-$VER-macos-x86_64.tar.gz" guest/
-          cl="$(tr -d '[:space:]' < components/clang22/version)"
-          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" clang-22 "$cl" "mavericks-clang-22-native-$cl.pkg" guest/clang22
           # Longboat is no ingredient of these pkgs, only how the guest gets sdk10-9: pinned for CI alone.
-          lb="$(tr -d '[:space:]' < components/longboat/version)"
-          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" guest/longboat
+          pin() { tr -d '[:space:]' < "components/$1/version"; }
+          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to guest/deps "longboat@$(pin longboat)" "clang22@$(pin clang22)"
           port="$(MAVERICKS_BUILD_ROOT="$RUNNER_TEMP/mm-build" sh build/port.sh)"
           cp -R "$port" guest/port
           ls -lR guest | head -40
@@ -466,9 +464,7 @@ jobs:
               || { printf '%s\n' "$out" "$log" | tail -40; echo "FAIL: the refusal does not also say: $want_sdk"; exit 1; }
             [ ! -e "/usr/local/mavergreen/go$GO_LINE/bin/go" ] || { echo "FAIL: the refused install left go$GO_LINE behind"; exit 1; }
             echo "ok   the native pkg refuses without clang22 and sdk10-9: $want / $want_sdk"
-            sudo installer -pkg guest/longboat/longboat-*.pkg -target /
-            sudo /usr/local/mavergreen/longboat/bin/longboat sdk install 10.9
-            sudo installer -pkg guest/clang22/mavericks-clang-22-native-*.pkg -target /
+            sh guest/deps/install.sh || exit 1
             sudo installer -pkg "$npkg" -target /
             got="$(sed -n '/<key>version<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "/usr/local/mavergreen/go$GO_LINE/mavergreen.plist" | sed -n 1p)"
             [ "$got" = "$VER" ] || { echo "FAIL: installed go$GO_LINE manifest says '$got', this run built $VER"; exit 1; }
