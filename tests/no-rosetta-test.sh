@@ -2,7 +2,7 @@
 # platform: host-agnostic
 #   usage: sh tests/no-rosetta-test.sh
 #          No workflow here installs or uses Rosetta: the family's rule is no Rosetta, CI included, and x86_64 runs only on
-#          10.9 (the on-target guest). golang-port's tests/rosetta-free-guard.sh reads only the port's own release.yml, so
+#          10.9 (the on-mavericks guest). golang-port's tests/rosetta-free-guard.sh reads only the port's own release.yml, so
 #          this line checks its own workflows. Matches code only: comments are stripped first, so one describing the
 #          antipattern is fine.
 set -eu
