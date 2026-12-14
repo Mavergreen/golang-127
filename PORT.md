@@ -32,6 +32,8 @@ brainstorm, never inside a port.
 6. **crypto/tls checks what x509 cannot see** (0020): an unparseable denied server certificate fails denied, and a pinned
    connection (`InsecureSkipVerify` with a callback) gets the leaf veto and the broken-store failure first.
    x509 callers holding unparseable bytes get Go's parse error; the deny reason is reported on crypto/tls's path.
+   Server-side verification of client certificates gets the x509 veto through `Verify`, but neither the raw-bytes reason nor
+   the pinned-leaf veto (out of scope).
 7. **Go has no DANE**; the pinned-key check is `TestCompiledTrustDANEAndPinLeaf`.
 8. **Apple's verifier works on every macOS**: below 10.15 `systemVerify` uses `SecTrustEvaluate` and
    `SecTrustGetCertificateAtIndex` (0005/0006, 0013), so a missing store still verifies on 10.9. Go's verifier does no
@@ -179,7 +181,9 @@ verification will not run but a callback that sees the peer's certificates will 
 `InsecureSkipVerify` with neither callback is upstream, unchecked, except for the first check: the unparseable-certificate
 deny reason applies even under plain `InsecureSkipVerify` (upstream fails that handshake on the parse error anyway; a denied
 one fails denied instead). *Why:* invariant 6 — x509's veto (0010, overlay) never sees bytes it cannot parse, nor a pinned
-connection that skips `Verify`.
+connection that skips `Verify`. Server-side verification of client certificates (`RequireAnyClientCert` with
+`VerifyPeerCertificate`) is out of scope: it gets the x509 veto through `Verify`, but neither the raw-bytes reason nor the
+pinned-leaf veto.
 x509 callers holding unparseable bytes get Go's parse error; the deny reason is reported on crypto/tls's path.
 Resumption is unchanged (the full handshake already checked those certificates). *Reconsider:* when upstream reshapes
 `verifyServerCertificate`.
