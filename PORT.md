@@ -167,6 +167,27 @@ linker is lld (clang22), which warns on every link when Go's go.o claims 13.0 wh
 10.9; Apple's old ld64 was silent. The binary's floor was already 10.9. golang-port's on-target suite fails
 on that warning. *Reconsider:* when Go's own default drops to 10.9 or below (never), or 10.9 stops being a target.
 
+### 0020-tls-compiledtrust.patch
+Hook. Two checks in `handshake_client.go`'s `verifyServerCertificate`, calling
+`crypto/internal/mavergreentrust`. A server certificate x509 cannot parse is checked on its raw bytes
+(`CheckRaw`): if a ready store denies it, the handshake fails `denied` (a `CertificateVerificationError`
+wrapping `ErrDenied`, with no `UnverifiedCertificates`) instead of upstream's parse error. When x509
+verification will not run but a callback that sees the peer's certificates will (`InsecureSkipVerify` with
+`VerifyPeerCertificate` or `VerifyConnection`, or a rejected ECH with `EncryptedClientHelloRejectionVerify`),
+`CheckLeaf` runs before any callback: a broken store fails `store-broken`, a denied leaf `denied`. Plain
+`InsecureSkipVerify` with neither callback is upstream, unchecked. *Why:* x509's veto (0010, overlay) never sees
+bytes it cannot parse, nor a pinned connection that skips `Verify`. x509 callers holding unparseable bytes get
+Go's parse error; the deny reason is reported on crypto/tls's path. Resumption is unchanged (the full handshake
+already checked those certificates). *Reconsider:* when upstream reshapes `verifyServerCertificate`.
+
+### 0021-deps-test-mavergreentrust.patch
+Hook (tests). `go/build`'s `deps_test.go` places `crypto/internal/mavergreentrust` between `crypto/x509/pkix`
+and `crypto/x509`. *Why:* `TestDependencies` fails for any std import its graph does not allow, and the new
+internal package (golang-port overlay) is imported by crypto/x509 and, through 0020, by crypto/tls; its own
+imports (crypto hashes, encoding/hex, encoding/pem, os, path/filepath, sync) sit below that point. crypto/tls
+needs no line of its own: it already sits above crypto/x509. *Reconsider:* when upstream reorders that part of
+the graph, or the package gains an import above it.
+
 ## Not carried here
 
 - The CA bundle itself (`vendor/cacert.pem`, curl.se's Mozilla export) is an ingredient, not a
