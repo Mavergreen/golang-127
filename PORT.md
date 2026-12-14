@@ -111,10 +111,14 @@ way Go 1.16/1.17 did (invariant 1); Apple's verifier below 10.15 needs the older
 ### 0006-macos-sectrustsettings-trampolines.patch
 Hook. The assembly trampolines for 0005's wrappers. *Why/Reconsider:* as 0005.
 
-### 0010-verify-distrust-veto.patch
-Hook. Drops any built chain containing a keychain-distrusted certificate. *Why:* invariant 2 —
-anchor exclusion alone cannot reject a distrusted intermediate that also chains to a trusted root.
-*Reconsider:* never while invariant 2 holds.
+### 0010-verify-compiledtrust.patch
+Hook. Names `Verify`'s results and calls golang-port's compiled-trust hooks: after the
+`errNotParsed` checks, `compiledTrustBeforeVerify` (a broken store fails everything; a ready store's
+anchors are the roots when the caller gives none), a deferred `compiledTrustAfterVerify` (the deny
+probe: denied beats untrusted), and `compiledTrustFilterDenied` where chains are built (drops every
+chain holding a denied cert or anchor). *Why:* anchors alone cannot reject a denied intermediate
+that also chains to a trusted root, and ca-certs' contract reports denied over untrusted.
+*Reconsider:* never while Go reads ca-certs' compiled trust.
 
 ### 0011-cmd-dist-extlink-darwin-amd64.patch
 Hook. Lets `GO_EXTLINK_ENABLED=darwin/amd64` be baked in at make.bash time. *Why/Reconsider:* 0012.
@@ -133,9 +137,9 @@ Hook. Makes upstream's `systemVerify` work on 10.9: the SSL policy is passed as 
 `SecTrustGetCertificateAtIndex`. *Why:* invariant 5 — Apple's verifier must work on every macOS.
 *Reconsider:* never while invariant 5 holds.
 
-### 0016-root-loadsystemroots-keychainunion-hook.patch
+### 0016-root-loadsystemroots-compiledtrust-hook.patch
 Hook. One statement at the top of `root.go`'s `loadSystemRoots` hands darwin to
-`keychainUnionPlatformRoots`. *Why:* Go 1.27 moved darwin's `loadSystemRoots` there from
+`compiledTrustPlatformRoots`. *Why:* Go 1.27 moved darwin's `loadSystemRoots` there from
 `root_darwin.go`. Keep it one statement so it survives future moves. *Reconsider:* only if upstream
 moves `loadSystemRoots` again.
 
