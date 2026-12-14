@@ -14,7 +14,6 @@ GO_LINE="$(sh "$REPO_ROOT/build/version.sh" line)"; export GO_LINE
 installed="${INSTALLED_GOROOT:-/usr/local/mavergreen/go$GO_LINE}"
 base="${DEV_BASE:-$HOME/.cache/mavericks-golang/dev}"
 pdir="$REPO_ROOT/patches"
-ca_dir="/usr/local/mavergreen/go$GO_LINE/etc/openssl"
 [ -x "$installed/bin/go" ] || { echo "FATAL: no installed toolchain at $installed" >&2; exit 1; }
 ver="$(head -1 "$installed/VERSION" | sed 's/^go//')"
 pristine="$base/pristine-$ver"
@@ -46,7 +45,7 @@ for rel in $(printf '%s\n%s\n' "$touched" "$prev" | sort -u); do
 done
 ( cd "$goroot" && for p in "$pdir"/*.patch; do patch -s -p0 -F 3 < "$p"; done )
 find "$goroot/src" -name '*.go.orig' -exec rm -f {} +
-sh "$PORT_DIR/apply-overlay.sh" "$goroot" "$ca_dir"
+sh "$PORT_DIR/apply-overlay.sh" "$goroot"
 printf '%s\n' "$touched" > "$goroot/.dev-patched"
 
 zb="$goroot/src/internal/buildcfg/zbootstrap.go"
