@@ -84,7 +84,7 @@ SDK at sdk10-9's installed prefix (golang-port's PORT.md, "Fixed C-toolchain pat
 
 ## Trust
 
-- trust: keychain-union: tests/trust/acceptance-onbox.sh
+- trust: mavergreen-trust 1 and 2: tests/trust/acceptance-onbox.sh
 
 ## Conformance deviations
 
