@@ -4,7 +4,8 @@ SSL_CERT_DIR are the ONLY roots, which is upstream 1.27's darwin semantics and
 deliberately not ours (the union keeps the keychain and the distrust veto), so
 they skip on darwin and point at the TestKeychainUnion* tests that pin our
 behaviour. TestSSLCertEnvOverride keeps running: on darwin it now asserts that
-x509sslcertoverrideplatform has no effect. TestIssue51759 and TestHybridPool
+x509sslcertoverrideplatform has no effect: the roots are ca-certs' compiled
+trust, or upstream's systemPool marker exactly when ca-certs is missing. TestIssue51759 and TestHybridPool
 assume Apple's verifier is the darwin default (Apple's errors; AIA-fetched
 intermediates) and skip on darwin too. Other platforms unchanged.
 
@@ -37,8 +38,8 @@ intermediates) and skip on darwin too. Other platforms unchanged.
 -	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
 +	switch runtime.GOOS {
 +	case "darwin", "ios":
-+		if p.systemPool {
-+			t.Fatal("darwin: x509sslcertoverrideplatform must have no effect -- go127 serves the keychain union either way (PORT.md)")
++		if p.systemPool == compiledTrustOwnsSystemRoots() {
++			t.Fatal("darwin: x509sslcertoverrideplatform must have no effect -- the systemPool marker (Apple's verifier) means exactly that ca-certs' compiled trust is missing (PORT.md)")
 +		}
 +	case "windows":
  		if !p.systemPool {
