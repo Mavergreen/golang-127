@@ -143,6 +143,14 @@ Hook. One statement at the top of `root.go`'s `loadSystemRoots` hands darwin to
 `root_darwin.go`. Keep it one statement so it survives future moves. *Reconsider:* only if upstream
 moves `loadSystemRoots` again.
 
+### 0017-root-fallback-compiledtrust-hook.patch
+Hook. One guard each in `root.go`'s `initSystemRoots` and `SetFallbackRoots` returns before the
+fallback swap when `compiledTrustOwnsSystemRoots` is true (darwin, ready or broken store). *Why:* a
+program's `SetFallbackRoots` pool, with `GODEBUG=x509usefallbackroots=1` or over an empty store, would
+otherwise replace the store as `SystemCertPool`, and a broken store's error with a usable pool. A
+missing store and other platforms keep upstream's fallback. *Reconsider:* only if upstream moves the
+fallback swap out of `root.go`.
+
 ### 0018-root-test-darwin-keychainunion.patch
 Hook (tests). Upstream tests that assert upstream's darwin semantics skip on darwin: `TestEnvVars`
 and `TestLoadSystemCertsLoadColonSeparatedDirs` (env-exclusive roots, which we deliberately lack —
