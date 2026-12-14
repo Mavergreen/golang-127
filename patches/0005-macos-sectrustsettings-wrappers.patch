@@ -1,110 +1,26 @@
-Restore the keychain trust-settings API that upstream Go removed in 1.26, as
-byte-for-byte Go code (Copyright The Go Authors, BSD-3-Clause, the same license
-as this file), so the keychain-union trust model can read trust settings the
-way Go 1.16/1.17 did:
+Restore the older-macOS SecTrust calls upstream Go removed in 1.26, which
+upstream's systemVerify needs below 10.15 (patch 0013 and golang-port's
+root_legacysectrust_darwin.go), as byte-for-byte Go code (Copyright The Go
+Authors, BSD-3-Clause, the same license as this file):
 
-  - SecTrustSettingsDomain, SecTrustSettingsCopyCertificates,
-    SecTrustSettingsCopyTrustSettings, ErrNoTrustSettings, SecTrustSettingsResult
-    and the CF key strings -- Go 1.24:
-    https://github.com/golang/go/blob/go1.24.13/src/crypto/x509/internal/macos/security.go
-  - SecPolicyCopyProperties -- Go 1.18:
-    https://github.com/golang/go/blob/go1.18.10/src/crypto/x509/internal/macos/security.go
   - SecTrustResultType, SecTrustGetCertificateCount, SecTrustGetCertificateAtIndex
-    -- Go 1.24 (same permalink), for Apple's verifier on macOS < 10.15.
+    -- Go 1.24:
+    https://github.com/golang/go/blob/go1.24.13/src/crypto/x509/internal/macos/security.go
   - SecTrustGetCssmResultCode -- NOT from Go; an original wrapper in the same
     shape, mapping older macOS's evaluation failures to Go's typed errors.
 
-The CF key string values were confirmed against the Security.framework symbols
-on OS X 10.9.5.
+SecTrustEvaluate itself is still upstream's. The SecTrustSettings wrappers this
+patch once also restored served the keychain union, which golang-port 2.0.0
+retired; nothing calls them, so they are gone.
 
 --- src/crypto/x509/internal/macos/security.go.orig
 +++ src/crypto/x509/internal/macos/security.go
-@@ -145,3 +145,134 @@
+@@ -145,3 +145,54 @@
  	return CFRef(ret), nil
  }
  func x509_SecTrustCopyCertificateChain_trampoline()
 +
-+type SecTrustSettingsDomain int32
-+
-+const (
-+	SecTrustSettingsDomainUser SecTrustSettingsDomain = iota
-+	SecTrustSettingsDomainAdmin
-+	SecTrustSettingsDomainSystem
-+)
-+
-+var ErrNoTrustSettings = errors.New("no trust settings found")
-+
-+const errSecNoTrustSettings = -25263
-+
-+//go:cgo_import_dynamic x509_SecTrustSettingsCopyCertificates SecTrustSettingsCopyCertificates "/System/Library/Frameworks/Security.framework/Versions/A/Security"
-+
-+func SecTrustSettingsCopyCertificates(domain SecTrustSettingsDomain) (certArray CFRef, err error) {
-+	ret := syscall(abi.FuncPCABI0(x509_SecTrustSettingsCopyCertificates_trampoline), uintptr(domain),
-+		uintptr(unsafe.Pointer(&certArray)), 0, 0, 0, 0)
-+	if int32(ret) == errSecNoTrustSettings {
-+		return 0, ErrNoTrustSettings
-+	} else if ret != 0 {
-+		return 0, OSStatus{"SecTrustSettingsCopyCertificates", int32(ret)}
-+	}
-+	return certArray, nil
-+}
-+func x509_SecTrustSettingsCopyCertificates_trampoline()
-+
-+const errSecItemNotFound = -25300
-+
-+//go:cgo_import_dynamic x509_SecTrustSettingsCopyTrustSettings SecTrustSettingsCopyTrustSettings "/System/Library/Frameworks/Security.framework/Versions/A/Security"
-+
-+func SecTrustSettingsCopyTrustSettings(cert CFRef, domain SecTrustSettingsDomain) (trustSettings CFRef, err error) {
-+	ret := syscall(abi.FuncPCABI0(x509_SecTrustSettingsCopyTrustSettings_trampoline), uintptr(cert), uintptr(domain),
-+		uintptr(unsafe.Pointer(&trustSettings)), 0, 0, 0)
-+	if int32(ret) == errSecItemNotFound {
-+		return 0, ErrNoTrustSettings
-+	} else if ret != 0 {
-+		return 0, OSStatus{"SecTrustSettingsCopyTrustSettings", int32(ret)}
-+	}
-+	return trustSettings, nil
-+}
-+func x509_SecTrustSettingsCopyTrustSettings_trampoline()
-+
 +// Restored from Go 1.24, which still had them:
-+// https://github.com/golang/go/blob/go1.24.13/src/crypto/x509/internal/macos/security.go
-+
-+type SecTrustSettingsResult int32
-+
-+const (
-+	SecTrustSettingsResultInvalid SecTrustSettingsResult = iota
-+	SecTrustSettingsResultTrustRoot
-+	SecTrustSettingsResultTrustAsRoot
-+	SecTrustSettingsResultDeny
-+	SecTrustSettingsResultUnspecified
-+)
-+
-+// Dictionary keys are defined as build-time strings with CFSTR, but the Go
-+// linker's internal linking mode can't handle CFSTR relocations. Create our
-+// own dynamic strings instead and just never release them.
-+//
-+// Note that this might be the only thing that can break over time if
-+// these values change, as the ABI arguably requires using the strings
-+// pointed to by the symbols, not values that happen to be equal to them.
-+
-+var SecTrustSettingsResultKey = StringToCFString("kSecTrustSettingsResult")
-+var SecTrustSettingsPolicy = StringToCFString("kSecTrustSettingsPolicy")
-+var SecTrustSettingsPolicyString = StringToCFString("kSecTrustSettingsPolicyString")
-+var SecPolicyOid = StringToCFString("SecPolicyOid")
-+var SecPolicyAppleSSL = StringToCFString("1.2.840.113635.100.1.3") // defined by POLICYMACRO
-+
-+// Restored from Go 1.18:
-+// https://github.com/golang/go/blob/go1.18.10/src/crypto/x509/internal/macos/security.go
-+
-+//go:cgo_import_dynamic x509_SecPolicyCopyProperties SecPolicyCopyProperties "/System/Library/Frameworks/Security.framework/Versions/A/Security"
-+
-+func SecPolicyCopyProperties(policy CFRef) CFRef {
-+	ret := syscall(abi.FuncPCABI0(x509_SecPolicyCopyProperties_trampoline), uintptr(policy), 0, 0, 0, 0, 0)
-+	return CFRef(ret)
-+}
-+func x509_SecPolicyCopyProperties_trampoline()
-+
-+// Restored from Go 1.24:
 +// https://github.com/golang/go/blob/go1.24.13/src/crypto/x509/internal/macos/security.go
 +
 +type SecTrustResultType int32
