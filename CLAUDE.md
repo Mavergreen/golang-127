@@ -49,7 +49,7 @@ which install `/usr/local/mavergreen/go127` and `/usr/local/mavergreen/go127-cro
     pkg must first refuse without clang22 (and without sdk10-9 and ca-certs), with shipyard's exact missing-require sentences.
     Then Longboat's sdk10-9, clang22, ca-certs (at its CI pin, `components/ca-certs/version`) and the pkg go in, the port's `tests/on-target/run.sh` runs, and the port's `tests/standalone-smoke.sh` runs against the
     native standalone archive.
-  - `modern-smoke` (`macos-26`, `timeout-minutes: 15`, PRs too; fork PRs skip it, as they skip on-target): installs clang22-cross by install@v1 `products:`, and runs the port's
+  - `modern-smoke` (`macos-26`, `timeout-minutes: 15`, PRs too; fork PRs skip it, as they skip on-target): installs clang22-cross and ca-certs (its CI pin; the cross pkg requires it) by install@v1 `products:`, and runs the port's
     `tests/standalone-smoke.sh` against the cross standalone archive, then installs the cross pkg. `go` must run natively on
     arm64, and `tests/cross-smoke.sh` must pass.
   - `publish` needs `build`, `scan`, `on-target` and `modern-smoke`.

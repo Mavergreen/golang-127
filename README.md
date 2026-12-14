@@ -6,6 +6,8 @@ Go toolchain for Mac OS X 10.9 Mavericks.
 
 ### Directly on Mavericks
 
+Install clang22 and ca-certs first.
+
 ```sh
 sudo installer -pkg golang-<version>-native-mavericks*.pkg -target /
 ```
@@ -18,6 +20,8 @@ go-127 build -o hello hello.go
 ```
 
 ### From Apple Silicon
+
+Install clang22 and ca-certs first.
 
 ```sh
 sudo installer -pkg golang-<version>-cross-mavericks*.pkg -target /
