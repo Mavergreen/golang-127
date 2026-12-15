@@ -20,7 +20,7 @@ brainstorm, never inside a port.
 1. **Go trusts exactly what ca-certs' trust compiler writes**: the anchors of
    `/usr/local/mavergreen/ca-certs/var/trust` (`uid/<uid>/current`, else `system/current`) are darwin's system roots,
    verified by Go's own verifier. Every verification resolves `current` again and reads one build start to finish, so a
-   running program picks up a new ca-certs build at its next verification (golang-port 2.1.0).
+   running program picks up a new ca-certs build at its next verification (golang-port 3.0.0).
 2. **Deny vetoes.** A chain holding a denied certificate, or reaching a denied anchor, is dropped; a clean chain still
    verifies; with none left and a deny met (or found by the deny probe), the result is denied, never merely untrusted.
 3. **A broken store trusts nothing**, caller-supplied `Roots`/`RootCAs` and pinned connections included, with one stderr
@@ -103,7 +103,7 @@ Hook. Restores the older-macOS SecTrust calls upstream removed in 1.26 (Go 1.24 
 `SecTrustGetCertificateCount`, `SecTrustGetCertificateAtIndex`), plus `SecTrustGetCssmResultCode`, an original wrapper in the
 same shape; `SecTrustEvaluate` is still upstream's. *Why:* invariant 8 — Apple's verifier below 10.15 needs the older calls
 (0013 and golang-port's `root_legacysectrust_darwin.go`). The SecTrustSettings wrappers this patch restored for the keychain
-union went with it in golang-port 2.0.0, and from golang-port 2.1.0 the file is named for what it restores. *Reconsider:* never while 10.9 is a target.
+union went with it in golang-port 2.0.0, and from golang-port 3.0.0 the file is named for what it restores. *Reconsider:* never while 10.9 is a target.
 
 ### 0006-macos-legacy-sectrust-trampolines.patch
 Hook. The assembly trampolines for 0005's wrappers. *Why/Reconsider:* as 0005.
@@ -116,7 +116,7 @@ deferred `compiledTrustAfterVerifyIn` (the deny probe: denied beats untrusted) a
 `compiledTrustFilterDeniedIn` where chains are built (drops every chain holding a denied cert or
 anchor). *Why:* anchors alone cannot reject a denied intermediate that also chains to a trusted root,
 and ca-certs' contract reports denied over untrusted; one store per verification, so a build
-ca-certs publishes mid-verification never mixes with the one it started on (needs golang-port 2.1.0).
+ca-certs publishes mid-verification never mixes with the one it started on (needs golang-port 3.0.0).
 *Reconsider:* never while Go reads ca-certs' compiled trust.
 
 ### 0011-cmd-dist-extlink-darwin-amd64.patch
@@ -146,7 +146,7 @@ moves `loadSystemRoots` again.
 ### 0017-root-fallback-compiledtrust-hook.patch
 Hook. After `systemRootsPool`'s `once`, `compiledTrustFollowSystemRoots` moves the cached system roots
 to the build ca-certs serves now, so `SystemCertPool` follows a new build as `Verify` does (needs
-golang-port 2.1.0). One guard each in `root.go`'s `initSystemRoots` and `SetFallbackRoots` returns before the
+golang-port 3.0.0). One guard each in `root.go`'s `initSystemRoots` and `SetFallbackRoots` returns before the
 fallback swap when `compiledTrustOwnsSystemRoots` is true (darwin, ready or broken store). *Why:* the
 roots load once per process, but ca-certs publishes a new build whenever trust changes; and a
 program's `SetFallbackRoots` pool, with `GODEBUG=x509usefallbackroots=1` or over an empty store, would
@@ -213,7 +213,7 @@ exclude one another. *Reconsider:* when upstream reshapes `verifyServerCertifica
 
 ## Not carried here
 
-- No CA bundle: Go programs read ca-certs' compiled trust, and from golang-port 2.1.0 the line vendors no Mozilla bundle and
+- No CA bundle: Go programs read ca-certs' compiled trust, and from golang-port 3.0.0 the line vendors no Mozilla bundle and
   neither pkg ships one.
 - ca-certs' compiled trust, its compiler and its consumer table are ca-certs' (`Mavergreen/ca-certs`), a declared require
   of both pkgs (golang-port's `build/package.sh`).
