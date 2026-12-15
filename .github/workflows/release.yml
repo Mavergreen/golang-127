@@ -507,7 +507,7 @@ jobs:
       - name: Install mavericks-shipyard, clang22-cross and ca-certs at the floor
         # clang22-cross brings what it requires, sdk10-9 (by Longboat); the cross pkg needs both, and ca-certs
         # (golang-port's package.sh requires ca-certs>=3.135.0-mavericks.3 of both pkgs). ca-certs goes in at that floor,
-        # not at components/ca-certs/version (on-target's), so the cross pkg's install below proves the floor satisfies its
+        # not at components/ca-certs/version (on-mavericks'), so the cross pkg's install below proves the floor satisfies its
         # require; a port that raises the floor fails here until this does too.
         uses: Mavergreen/shipyard/.github/actions/install@v1
         with:
