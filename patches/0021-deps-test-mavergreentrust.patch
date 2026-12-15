@@ -1,5 +1,5 @@
-Add crypto/internal/mavergreentrust to go/build's dependency graph, on its own rule below
-crypto/x509/internal/macos, and let that chain (crypto/x509, then crypto/tls) import it. The package (an
+Add crypto/internal/mavergreentrust to go/build's dependency graph on a rule of its own, placed
+ahead of the crypto/x509/internal/macos chain, which imports it (crypto/x509, then crypto/tls). The package (an
 overlay file set, golang-port) imports only bytes, crypto/sha1, crypto/sha256, encoding/hex, encoding/pem,
 errors, io, io/fs, os, path/filepath, strconv, strings, sync and sync/atomic: CRYPTO, encoding/hex and
 encoding/pem (which brings FMT, and with it os and path/filepath) cover them all, and nothing of
