@@ -501,17 +501,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Read the clang22 and ca-certs pins
+      - name: Read the clang22 pin
         id: pins
-        run: |
-          { echo "clang22=$(tr -d '[:space:]' < components/clang22/version)"
-            echo "cacerts=$(tr -d '[:space:]' < components/ca-certs/version)"; } >> "$GITHUB_OUTPUT"
-      - name: Install mavericks-shipyard, clang22-cross and ca-certs
+        run: echo "clang22=$(tr -d '[:space:]' < components/clang22/version)" >> "$GITHUB_OUTPUT"
+      - name: Install mavericks-shipyard, clang22-cross and ca-certs at the floor
         # clang22-cross brings what it requires, sdk10-9 (by Longboat); the cross pkg needs both, and ca-certs
-        # (golang-port 2.0.0's package.sh requires it of both pkgs).
+        # (golang-port's package.sh requires ca-certs>=3.135.0-mavericks.3 of both pkgs). ca-certs goes in at that floor,
+        # not at components/ca-certs/version (on-mavericks'), so the cross pkg's install below proves the floor satisfies its
+        # require; a port that raises the floor fails here until this does too.
         uses: Mavergreen/shipyard/.github/actions/install@v1
         with:
-          products: clang22-cross@${{ steps.pins.outputs.clang22 }} ca-certs@${{ steps.pins.outputs.cacerts }}
+          products: clang22-cross@${{ steps.pins.outputs.clang22 }} ca-certs@3.135.0-mavericks.3
       - uses: actions/download-artifact@v8
         with:
           name: golang-go${{ needs.version-check.outputs.line }}

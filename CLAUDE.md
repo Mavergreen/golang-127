@@ -5,7 +5,7 @@ Cross-builds a **patched Go 1.27.1 toolchain that installs and runs on Mac OS X 
 auto-updater — entirely on modern hardware. No 10.9 build runner anywhere.
 
 **Status:** The Go 1.27 line, from its sibling `golang-126`, with the same trust semantics (ca-certs'
-compiled trust, from golang-port 2.0.0; hook patches 0005, 0006, 0010, 0013, 0016, 0017 and 0020, and test patches 0018 and 0021, tracked in `PORT.md`, plus golang-port's
+compiled trust, from golang-port 2.0.0; hook patches 0005, 0006, 0010, 0013, 0016, 0017 and 0022, and test patches 0018 and 0021, tracked in `PORT.md`, plus golang-port's
 overlay). Built and proven end to
 end on real 10.9.5 hardware (`ultimate-hat`) on 2026-09-26, installed side by side with
 golang-126: separate trees, updaters and feeds, the selection untouched, the trust
@@ -18,8 +18,8 @@ which install `/usr/local/mavergreen/go127` and `/usr/local/mavergreen/go127-cro
 
 - **The build chain is golang-port's** (`Mavergreen/golang-port`, pinned in
   `components/golang-port/version`). This repo holds only the line's inputs: `UPSTREAM_VERSION`,
-  `components/{recaulk,clang22,golang-port}/version`, `line.env` (`CROSS_MIN_OS`, `CA_SHA256`), the hook
-  `patches/`, `vendor/cacert.pem` and the release notes (the updater's icon and public key, and the pkgs'
+  `components/{recaulk,clang22,golang-port}/version`, `line.env` (`CROSS_MIN_OS`), the hook
+  `patches/` and the release notes (the updater's icon and public key, and the pkgs'
   Welcome text, are golang-port's). `build/port.sh` resolves the port:
   `GOLANG_PORT_DIR` on a dev box (announced `UNPINNED`; refused when `MAVERGREEN_RELEASE=yes`), else the
   pinned release tarball verified against its `SHA256SUMS`. Every step is
@@ -116,7 +116,7 @@ which install `/usr/local/mavergreen/go127` and `/usr/local/mavergreen/go127-cro
   `x509sslcertoverrideplatform` and `SetFallbackRoots` do not displace the store. Both pkgs require ca-certs, so
   install ca-certs first, alongside clang22. The hook patches are here (`PORT.md` the authority for each one,
   enforced by `tests/port-md-test.sh`); the overlay and the invariants are golang-port's (its `PORT.md`).
-  Removing a root is Never Trust in Keychain Access; ca-certs recompiles within about a second, and a Go program started after that sees it (a running one keeps the trust it read at its first verification).
+  Removing a root is Never Trust in Keychain Access; ca-certs recompiles within about a second, and a Go program picks up the new build at its next verification, running or not (golang-port 3.0.0).
   Acceptance: golang-port's on-target suite (check 2), `tests/trust/acceptance-onbox.sh` + the semi-manual steps in
   `smoke-trust.sh`.
 - **Sparkle updater + EdDSA keys** (private key = `SPARKLE_PRIVATE_KEY` secret). [[mavericks-golang-sparkle-updater]]
