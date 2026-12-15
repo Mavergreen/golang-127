@@ -57,7 +57,7 @@ goes red on the line.
 | 0016 `root.go` (`loadSystemRoots`) | `compiledTrustPlatformRoots` (darwin: `root_compiledtrust_darwin.go`; elsewhere: `root_compiledtrust_other.go`) |
 | 0017 `root.go` (`systemRootsPool`, `initSystemRoots`, `SetFallbackRoots`) | `compiledTrustFollowSystemRoots`, `compiledTrustOwnsSystemRoots` |
 | 0018 `root_test.go`, `verify_test.go`, `hybrid_pool_test.go`, crypto/tls's `bogo_shim_test.go` | `compiledTrustOwnsSystemRoots` (`TestSSLCertEnvOverride`), `mavergreentrust.SetForTest` (`TestFallback`, the BoGo shim) |
-| 0020 crypto/tls's `handshake_client.go` (`verifyServerCertificate`) and `handshake_server.go` (`processCertsFromClient`) | `mavergreentrust.Current`, `mavergreentrust.Store.CheckRaw`, `mavergreentrust.Store.CheckLeaf` |
+| 0020 crypto/tls's `handshake_client.go` (`verifyServerCertificate`, `loadSession`), `handshake_server.go` (`processCertsFromClient`, `checkForResumption`) and `handshake_server_tls13.go` (`checkForResumption`'s PSK loop) | `mavergreentrust.Current`, `mavergreentrust.Store.CheckRaw`, `mavergreentrust.Store.CheckLeaf` |
 | 0021 go/build's `deps_test.go` | — (places `crypto/internal/mavergreentrust` in the dependency graph) |
 
 | Overlay file (golang-port) | Uses from hooks |
@@ -197,7 +197,9 @@ for a session carrying client certificates, in TLS 1.2's `checkForResumption` an
 `CheckLeaf` now fails on its leaf, so the full handshake that follows fails denied or store-broken. A verified session is
 re-checked by upstream's `anyValidVerifiedChain`, which on darwin runs `Verify` on the whole chain (golang-port invariant 1).
 Each decision reads one ca-certs build: each check calls `Current` once, and on each side the checks and x509's `Verify`
-exclude one another. *Reconsider:* when upstream reshapes `verifyServerCertificate` or `processCertsFromClient`.
+exclude one another. *Reconsider:* when upstream reshapes `verifyServerCertificate`, `processCertsFromClient`, `loadSession`
+(handshake_client.go), `checkForResumption` (handshake_server.go) or the PSK loop of handshake_server_tls13.go's
+`checkForResumption`.
 
 ### 0021-deps-test-mavergreentrust.patch
 Hook (tests). `go/build`'s `deps_test.go` places `crypto/internal/mavergreentrust` between `crypto/x509/pkix`
