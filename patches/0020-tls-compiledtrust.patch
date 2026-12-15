@@ -1,20 +1,27 @@
-Apply ca-certs' compiled trust on the two crypto/tls client paths that
-crypto/x509's veto (0010 and the overlay) cannot see. verifyServerCertificate:
+Apply ca-certs' compiled trust on the crypto/tls paths that crypto/x509's
+veto (0010 and the overlay) cannot see, on both sides: the client's
+verifyServerCertificate and the server's processCertsFromClient.
 
-- A server certificate that x509 cannot parse is checked on its raw bytes
+- A peer certificate that x509 cannot parse is checked on its raw bytes
   (mavergreentrust CheckRaw: sha256, sha1, and the leniently lifted tbs).
   When a ready store denies it, the handshake fails with a bad_certificate
   alert and a CertificateVerificationError wrapping ErrDenied (no
   UnverifiedCertificates); otherwise upstream's parse error stands.
 - When x509 verification will not run but a callback that receives the
-  peer's certificates will -- InsecureSkipVerify with VerifyPeerCertificate
-  or VerifyConnection, or a rejected ECH with EncryptedClientHelloRejectionVerify
-  -- CheckLeaf runs before any callback: a broken store fails with
-  ErrStoreBroken, a denied leaf with ErrDenied. Plain InsecureSkipVerify
-  with no callback is upstream, unchecked.
+  peer's certificates will, CheckLeaf runs before any callback: a broken
+  store fails with ErrStoreBroken, a denied leaf with ErrDenied, both with
+  a bad_certificate alert. On the client that is InsecureSkipVerify with
+  VerifyPeerCertificate or VerifyConnection, or a rejected ECH with
+  EncryptedClientHelloRejectionVerify; on the server, a ClientAuth below
+  VerifyClientCertIfGiven (RequestClientCert, RequireAnyClientCert) with
+  VerifyPeerCertificate or VerifyConnection. Plain InsecureSkipVerify, or
+  a server that does not verify and has no callback, is upstream,
+  unchecked.
 
-Resumption is unchanged: the store is resolved once per process, and the
-full handshake already checked those certificates.
+A handshake reads one ca-certs build: each check calls Current once, and
+on each side the parse check, the leaf check and x509's Verify exclude one
+another. Resumption is not re-checked against a newer build: the full
+handshake checked those certificates.
 
 --- src/crypto/tls/handshake_client.go.orig
 +++ src/crypto/tls/handshake_client.go
@@ -55,3 +62,43 @@ full handshake already checked those certificates.
  	if echRejected {
  		if c.config.EncryptedClientHelloRejectionVerify != nil {
  			if err := c.config.EncryptedClientHelloRejectionVerify(c.connectionStateLocked()); err != nil {
+--- src/crypto/tls/handshake_server.go.orig
++++ src/crypto/tls/handshake_server.go
+@@ -9,6 +9,7 @@
+ 	"crypto"
+ 	"crypto/ecdsa"
+ 	"crypto/ed25519"
++	"crypto/internal/mavergreentrust"
+ 	"crypto/mldsa"
+ 	"crypto/rsa"
+ 	"crypto/subtle"
+@@ -954,6 +955,11 @@
+ 	var err error
+ 	for i, asn1Data := range certificates {
+ 		if certs[i], err = x509.ParseCertificate(asn1Data); err != nil {
++			// Mavergreen: unparseable bytes that ca-certs denies are reported denied.
++			if derr := mavergreentrust.Current().CheckRaw(asn1Data); derr != nil {
++				c.sendAlert(alertBadCertificate)
++				return &CertificateVerificationError{Err: derr}
++			}
+ 			c.sendAlert(alertDecodeError)
+ 			return errors.New("tls: failed to parse client certificate: " + err.Error())
+ 		}
+@@ -975,6 +981,17 @@
+ 		return errors.New("tls: client didn't provide a certificate")
+ 	}
+ 
++	// Mavergreen: when x509 verification will not run but a callback that sees
++	// the client's certificates will (a pin), a denied leaf or a broken
++	// ca-certs store fails first. No callback stays upstream.
++	if c.config.ClientAuth < VerifyClientCertIfGiven && len(certs) > 0 &&
++		(c.config.VerifyPeerCertificate != nil || c.config.VerifyConnection != nil) {
++		if err := mavergreentrust.Current().CheckLeaf(certs[0].Raw, certs[0].RawTBSCertificate); err != nil {
++			c.sendAlert(alertBadCertificate)
++			return &CertificateVerificationError{UnverifiedCertificates: certs, Err: err}
++		}
++	}
++
+ 	if c.config.ClientAuth >= VerifyClientCertIfGiven && len(certs) > 0 {
+ 		opts := x509.VerifyOptions{
+ 			Roots:         c.config.ClientCAs,
