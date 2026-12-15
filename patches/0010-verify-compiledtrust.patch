@@ -2,15 +2,20 @@ Verify against ca-certs' compiled trust (root_compiledtrust.go). Verify's
 results are named so one deferred hook can rewrite a failure; its isValid
 call therefore assigns err rather than declaring it.
 
-After the errNotParsed checks, compiledTrustBeforeVerify fails every
-verification while the store is broken (store-broken, even with
-caller-supplied Roots), and with a ready store and no caller Roots serves the
-store's anchors as the roots, so the darwin systemVerify path is not taken.
-A missing store (and every GOOS but darwin) leaves upstream untouched.
+After the errNotParsed checks, compiledTrustBeginVerify returns the store
+(one ca-certs build) the whole verification uses: the filter and the probe
+below take it, so a build published mid-verification never mixes with the
+one it started on (golang-port 2.1.0; 2.0.0's compiledTrustBeforeVerify,
+compiledTrustFilterDenied and compiledTrustAfterVerify each looked it up).
+It fails every verification while the store is broken (store-broken, even
+with caller-supplied Roots), and with a ready store and no caller Roots
+serves the store's anchors as the roots, so the darwin systemVerify path is
+not taken. A missing store (and every GOOS but darwin) leaves upstream
+untouched.
 
-Once chains are built, compiledTrustFilterDenied drops every chain holding a
+Once chains are built, compiledTrustFilterDeniedIn drops every chain holding a
 cert, or the anchor it reaches, whose sha256, sha1 or (format 2) tbs-sha256 is
-in deny, and none left is denied. The deferred compiledTrustAfterVerify runs
+in deny, and none left is denied. The deferred compiledTrustAfterVerifyIn runs
 the deny probe on any other failure, so a denied cert anywhere on a path from
 the leaf turns "untrusted", "expired" or a name mismatch into denied; it never
 turns a failure into success. Denied and store-broken errors are
@@ -34,15 +39,15 @@ The veto applies regardless of VerifyOptions.KeyUsages.
  		}
  	}
  
-+	// ca-certs' compiled trust (root_compiledtrust.go): a broken store fails
-+	// every verification; a ready store's anchors are the roots when the
-+	// caller supplies none. Failures get the deny probe: denied beats untrusted.
-+	if err := compiledTrustBeforeVerify(c, &opts); err != nil {
-+		return nil, err
++	// ca-certs' compiled trust (root_compiledtrust.go), one store per verification:
++	// broken fails it, ready serves its anchors, and failures get the deny probe.
++	ct, ctErr := compiledTrustBeginVerify(c, &opts)
++	if ctErr != nil {
++		return nil, ctErr
 +	}
 +	defer func() {
 +		if err != nil {
-+			chains, err = nil, compiledTrustAfterVerify(c, &opts, err)
++			chains, err = nil, compiledTrustAfterVerifyIn(ct, c, &opts, err)
 +		}
 +	}()
 +
@@ -64,7 +69,7 @@ The veto applies regardless of VerifyOptions.KeyUsages.
  
 +	// Drop every chain with a cert, or the anchor it reaches, that ca-certs
 +	// denies; none left is denied.
-+	candidateChains, err = compiledTrustFilterDenied(c, candidateChains)
++	candidateChains, err = compiledTrustFilterDeniedIn(ct, c, candidateChains)
 +	if err != nil {
 +		return nil, err
 +	}

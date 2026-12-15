@@ -116,7 +116,7 @@ which install `/usr/local/mavergreen/go127` and `/usr/local/mavergreen/go127-cro
   `x509sslcertoverrideplatform` and `SetFallbackRoots` do not displace the store. Both pkgs require ca-certs, so
   install ca-certs first, alongside clang22. The hook patches are here (`PORT.md` the authority for each one,
   enforced by `tests/port-md-test.sh`); the overlay and the invariants are golang-port's (its `PORT.md`).
-  Removing a root is Never Trust in Keychain Access; ca-certs recompiles within about a second, and a Go program started after that sees it (a running one keeps the trust it read at its first verification).
+  Removing a root is Never Trust in Keychain Access; ca-certs recompiles within about a second, and a Go program picks up the new build at its next verification, running or not (golang-port 2.1.0).
   Acceptance: golang-port's on-target suite (check 2), `tests/trust/acceptance-onbox.sh` + the semi-manual steps in
   `smoke-trust.sh`.
 - **Sparkle updater + EdDSA keys** (private key = `SPARKLE_PRIVATE_KEY` secret). [[mavericks-golang-sparkle-updater]]

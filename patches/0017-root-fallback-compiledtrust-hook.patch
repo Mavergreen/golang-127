@@ -1,4 +1,15 @@
-Keep a program's fallback roots from displacing ca-certs' compiled trust.
+Keep darwin's cached system roots on ca-certs' current build, and keep a
+program's fallback roots from displacing ca-certs' compiled trust.
+
+systemRoots loads once per process (sync.Once), but ca-certs publishes a new
+build whenever trust changes, and a running program follows it. After the
+once, systemRootsPool calls compiledTrustFollowSystemRoots
+(root_compiledtrust_darwin.go): when the store has moved to another build,
+the cached roots become that build's anchors, or its store-broken error, so
+SystemCertPool serves the build current when it is called. A missing store
+leaves upstream's cache alone unless the roots came from a store. Every other
+platform (root_compiledtrust_other.go) does nothing.
+
 initSystemRoots and SetFallbackRoots replace systemRoots with the pool a
 program passed to SetFallbackRoots (golang.org/x/crypto/x509roots/fallback)
 when GODEBUG=x509usefallbackroots=1, or when the loaded pool is empty. One
@@ -10,7 +21,16 @@ error. A missing store (no ca-certs) and every other platform
 
 --- src/crypto/x509/root.go.orig
 +++ src/crypto/x509/root.go
-@@ -50,6 +50,11 @@
+@@ -35,6 +35,8 @@
+ 
+ func systemRootsPool() *CertPool {
+ 	once.Do(initSystemRoots)
++	// darwin: the system roots follow ca-certs' current build (root_compiledtrust_darwin.go).
++	compiledTrustFollowSystemRoots()
+ 	systemRootsMu.RLock()
+ 	defer systemRootsMu.RUnlock()
+ 	return systemRoots
+@@ -50,6 +52,11 @@
  		systemRoots = nil
  	}
  
@@ -22,7 +42,7 @@ error. A missing store (no ca-certs) and every other platform
  	if fallbackRoots == nil {
  		return // no fallbacks to try
  	}
-@@ -107,6 +112,11 @@
+@@ -107,6 +114,11 @@
  
  	once.Do(func() { panic("unreachable") }) // asserts that system roots were indeed loaded before.
  

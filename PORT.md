@@ -19,11 +19,12 @@ brainstorm, never inside a port.
 
 1. **Go trusts exactly what ca-certs' trust compiler writes**: the anchors of
    `/usr/local/mavergreen/ca-certs/var/trust` (`uid/<uid>/current`, else `system/current`) are darwin's system roots,
-   verified by Go's own verifier.
+   verified by Go's own verifier. Every verification resolves `current` again and reads one build start to finish, so a
+   running program picks up a new ca-certs build at its next verification (golang-port 2.1.0).
 2. **Deny vetoes.** A chain holding a denied certificate, or reaching a denied anchor, is dropped; a clean chain still
    verifies; with none left and a deny met (or found by the deny probe), the result is denied, never merely untrusted.
 3. **A broken store trusts nothing**, caller-supplied `Roots`/`RootCAs` and pinned connections included, with one stderr
-   line naming the file.
+   line naming the file each time the process moves to a broken store; a repaired store is followed.
 4. **No `var/trust` is upstream, and says so**: upstream's `systemPool` marker (Apple's verifier, on 10.9 through 0013),
    plus one stderr line saying ca-certs is not installed. Only `darwin && !ios`.
 5. **Nothing displaces the store.** `SSL_CERT_FILE` and `SSL_CERT_DIR` are not honoured on darwin;
@@ -50,10 +51,10 @@ goes red on the line.
 
 | Hook patch (upstream file) | Uses from the overlay |
 |---|---|
-| 0010 `verify.go` (`Verify`) | `compiledTrustBeforeVerify`, `compiledTrustAfterVerify`, `compiledTrustFilterDenied` |
+| 0010 `verify.go` (`Verify`) | `compiledTrustBeginVerify`, `compiledTrustAfterVerifyIn`, `compiledTrustFilterDeniedIn` |
 | 0013 `root_darwin.go` (`systemVerify`) | `legacySecTrust`, `legacySecTrustEvaluate` |
 | 0016 `root.go` (`loadSystemRoots`) | `compiledTrustPlatformRoots` (darwin: `root_compiledtrust_darwin.go`; elsewhere: `root_compiledtrust_other.go`) |
-| 0017 `root.go` (`initSystemRoots`, `SetFallbackRoots`) | `compiledTrustOwnsSystemRoots` |
+| 0017 `root.go` (`systemRootsPool`, `initSystemRoots`, `SetFallbackRoots`) | `compiledTrustFollowSystemRoots`, `compiledTrustOwnsSystemRoots` |
 | 0018 `root_test.go`, `verify_test.go`, `hybrid_pool_test.go`, crypto/tls's `bogo_shim_test.go` | `compiledTrustOwnsSystemRoots` (`TestSSLCertEnvOverride`), `mavergreentrust.SetForTest` (`TestFallback`, the BoGo shim) |
 | 0020 crypto/tls's `handshake_client.go` (`verifyServerCertificate`) | `mavergreentrust.Current`, `mavergreentrust.Store.CheckRaw`, `mavergreentrust.Store.CheckLeaf` |
 | 0021 go/build's `deps_test.go` | — (places `crypto/internal/mavergreentrust` in the dependency graph) |
@@ -108,11 +109,13 @@ Hook. The assembly trampolines for 0005's wrappers. *Why/Reconsider:* as 0005.
 
 ### 0010-verify-compiledtrust.patch
 Hook. Names `Verify`'s results and calls golang-port's compiled-trust hooks: after the
-`errNotParsed` checks, `compiledTrustBeforeVerify` (a broken store fails everything; a ready store's
-anchors are the roots when the caller gives none), a deferred `compiledTrustAfterVerify` (the deny
-probe: denied beats untrusted), and `compiledTrustFilterDenied` where chains are built (drops every
-chain holding a denied cert or anchor). *Why:* anchors alone cannot reject a denied intermediate
-that also chains to a trusted root, and ca-certs' contract reports denied over untrusted.
+`errNotParsed` checks, `compiledTrustBeginVerify` (a broken store fails everything; a ready store's
+anchors are the roots when the caller gives none) returns the store the rest of `Verify` passes to a
+deferred `compiledTrustAfterVerifyIn` (the deny probe: denied beats untrusted) and to
+`compiledTrustFilterDeniedIn` where chains are built (drops every chain holding a denied cert or
+anchor). *Why:* anchors alone cannot reject a denied intermediate that also chains to a trusted root,
+and ca-certs' contract reports denied over untrusted; one store per verification, so a build
+ca-certs publishes mid-verification never mixes with the one it started on (needs golang-port 2.1.0).
 *Reconsider:* never while Go reads ca-certs' compiled trust.
 
 ### 0011-cmd-dist-extlink-darwin-amd64.patch
@@ -140,8 +143,11 @@ Hook. One statement at the top of `root.go`'s `loadSystemRoots` hands darwin to
 moves `loadSystemRoots` again.
 
 ### 0017-root-fallback-compiledtrust-hook.patch
-Hook. One guard each in `root.go`'s `initSystemRoots` and `SetFallbackRoots` returns before the
-fallback swap when `compiledTrustOwnsSystemRoots` is true (darwin, ready or broken store). *Why:* a
+Hook. After `systemRootsPool`'s `once`, `compiledTrustFollowSystemRoots` moves the cached system roots
+to the build ca-certs serves now, so `SystemCertPool` follows a new build as `Verify` does (needs
+golang-port 2.1.0). One guard each in `root.go`'s `initSystemRoots` and `SetFallbackRoots` returns before the
+fallback swap when `compiledTrustOwnsSystemRoots` is true (darwin, ready or broken store). *Why:* the
+roots load once per process, but ca-certs publishes a new build whenever trust changes; and a
 program's `SetFallbackRoots` pool, with `GODEBUG=x509usefallbackroots=1` or over an empty store, would
 otherwise replace the store as `SystemCertPool`, and a broken store's error with a usable pool. A
 missing store and other platforms keep upstream's fallback. *Reconsider:* only if upstream moves the
