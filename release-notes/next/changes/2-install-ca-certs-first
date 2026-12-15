@@ -1,0 +1,1 @@
+Install ca-certs first: an update stops at install until ca-certs is installed or updated, because Go programs now read the trust it compiles.

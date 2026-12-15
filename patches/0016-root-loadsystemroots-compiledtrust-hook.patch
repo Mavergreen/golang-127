@@ -1,0 +1,26 @@
+Serve darwin's system roots from ca-certs' compiled trust. Go 1.27 moved
+loadSystemRoots from root_darwin.go into the shared root.go, and gave it an
+SSL_CERT_FILE/SSL_CERT_DIR branch that makes those variables exclusive on
+darwin. One hook at the top hands darwin (not ios) to
+compiledTrustPlatformRoots (root_compiledtrust_darwin.go): a ready store's
+anchors are the pool, a broken store is an error, and a missing store (no
+ca-certs) returns upstream's systemPool marker, so Apple's verifier runs.
+SSL_CERT_FILE, SSL_CERT_DIR and x509sslcertoverrideplatform are not honoured
+on darwin. On every other platform compiledTrustPlatformRoots
+(root_compiledtrust_other.go) returns handled=false and upstream's code runs
+unchanged.
+
+--- src/crypto/x509/root.go.orig
++++ src/crypto/x509/root.go
+@@ -135,6 +135,11 @@
+ var x509sslcertoverrideplatform = godebug.New("x509sslcertoverrideplatform")
+ 
+ func loadSystemRoots() (*CertPool, error) {
++	// darwin: ca-certs' compiled trust serves the system roots (root_compiledtrust_darwin.go).
++	if roots, handled, err := compiledTrustPlatformRoots(); handled {
++		return roots, err
++	}
++
+ 	certFilePath, certDirPath := os.Getenv(certFileEnv), os.Getenv(certDirEnv)
+ 
+ 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios" {

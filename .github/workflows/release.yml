@@ -204,11 +204,13 @@ jobs:
       - name: Build the native toolchain
         run: sh "$PORT_DIR/build/build-native.sh"
 
-      # The trust checks that need no Mac, on the builder make.bash left: the 10.9 and keychain-union fixes in the
-      # source, crypto/x509 for every non-darwin GOOS, and the build-tag-free keychain-union tests. What needs darwin
-      # is on-target's. Its skip (77) would mean nothing was checked.
+      # The trust checks that need no Mac, on the builder make.bash left: the 10.9 fix and the compiled-trust hooks in
+      # the source, crypto/x509 and crypto/tls for every non-darwin GOOS, and ca-certs' consumer table at the port's
+      # pin (fetched with $SHIPYARD_SCRIPTS/fetch_pinned_source.sh; install@v1 above exported SHIPYARD_SCRIPTS) through
+      # the compiled-trust tests. What needs darwin is on-target's. Its skip (77) would mean nothing was checked.
       - name: Trust checks that need no Mac
         run: |
+          [ -f "${SHIPYARD_SCRIPTS:-}/fetch_pinned_source.sh" ] || { echo "::error::no fetch_pinned_source.sh in SHIPYARD_SCRIPTS (${SHIPYARD_SCRIPTS:-unset}); install@v1 must run first"; exit 1; }
           status=0; sh "$PORT_DIR/tests/trust-static.sh" || status=$?
           [ "$status" -eq 0 ] || { echo "::error::trust-static.sh exited $status (77, a skip, is a failure here)"; exit 1; }
 
@@ -388,9 +390,10 @@ jobs:
 
   # The native pkg, installed the way a user installs it, on a real Mac OS X 10.9.5 guest
   # (Mavergreen/mavericks-vm), which has no Command Line Tools. Review Focus 1 first, on the fresh
-  # guest: without clang22 the pkg must refuse, naming clang22, and install nothing. Then Longboat's
-  # sdk10-9 and clang22 (which requires it), the pkg, and golang-port's on-target suite against the
-  # installed toolchain: the trust tests, the pure-Go and cgo links, no linker warning. Then the port's
+  # guest: without clang22, sdk10-9 and ca-certs the pkg must refuse, naming each, and install nothing. Then
+  # Longboat's sdk10-9, clang22 (which requires it) and ca-certs, the pkg, and golang-port's on-target suite
+  # against the installed toolchain: the compiled-trust tests against the installed ca-certs' table and store, the
+  # pure-Go and cgo links, no linker warning. Then the port's
   # standalone smoke unpacks the native standalone archive under a path with a space and builds and runs
   # a pure-Go and a cgo program through it. A test's 77, its skip, is a failure here. publish waits for it. A fork's pull request gets no secrets, so cannot boot
   # the guest, and never publishes: it skips this.
@@ -417,8 +420,9 @@ jobs:
           name: golang-go${{ needs.version-check.outputs.line }}
           path: ${{ runner.temp }}/dist
       # The guest gets the workspace, not this runner's files: bring in this run's native pkg, clang22's
-      # pkg at the line's pin, Longboat at its CI pin (for sdk10-9, which clang22 requires), and the pinned
-      # port's on-target suite. The repo's own tests ran in build; here the 10.9 git is a CLT stub, so
+      # pkg at the line's pin, Longboat at its CI pin (for sdk10-9, which clang22 requires), ca-certs at its CI pin
+      # (the pkg requires it; its compiled trust and consumer table are what the suite's check 2 runs against), and
+      # the pinned port's on-target suite. The repo's own tests ran in build; here the 10.9 git is a CLT stub, so
       # port-guards would scan this whole workspace, pkgs and port copy included, rather than the tracked files.
       - name: Bring the pkgs and the port into the workspace
         run: |
@@ -431,6 +435,9 @@ jobs:
           # Longboat is no ingredient of these pkgs, only how the guest gets sdk10-9: pinned for CI alone.
           lb="$(tr -d '[:space:]' < components/longboat/version)"
           sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" guest/longboat
+          # ca-certs is no ingredient either: the pkg requires it (golang-port's package.sh sets the floor), pinned for CI alone.
+          ca="$(tr -d '[:space:]' < components/ca-certs/version)"
+          sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" ca-certs "$ca" "ca-certs-$ca.pkg" guest/ca-certs
           port="$(MAVERICKS_BUILD_ROOT="$RUNNER_TEMP/mm-build" sh build/port.sh)"
           cp -R "$port" guest/port
           ls -lR guest | head -40
@@ -446,15 +453,16 @@ jobs:
             sw_vers
             sudo -n true || { echo "the guest's user cannot sudo without a password, and installer needs root"; exit 1; }
             npkg="$(ls guest/golang-*-native-mavericks.*.pkg)"
-            # Review Focus 1: no clang22 yet, so the pkg's preinstall must refuse with the sentence shipyard's
+            # Review Focus 1: no clang22 (nor sdk10-9, nor ca-certs) yet, so the pkg's preinstall must refuse with the sentence shipyard's
             # stage_product.sh writes for a missing require ("<pkg name> needs <short> installed first: <url>
             # -- install it, then run this installer again."; the pkg name is golang-port's package.sh's).
             # The preinstall's stderr goes to /var/log/install.log, so read the lines this attempt added
-            # as well as installer's own. The pkg also requires sdk10-9 (its wrapper names it), missing too,
-            # and the preinstall names every missing require, so both sentences must be there.
+            # as well as installer's own. The pkg also requires sdk10-9 (its wrapper names it) and ca-certs (Go's
+            # trust store), missing too, and the preinstall names every missing require, so all three sentences must be there.
             gominor="$(printf '%s' "$VER" | cut -d. -f1,2)"
             want="Go $gominor for Mavericks needs clang22 installed first: https://github.com/Mavergreen/clang-22/releases/latest -- install it, then run this installer again."
             want_sdk="Go $gominor for Mavericks needs sdk10-9 installed first: https://github.com/Mavergreen/longboat/releases/latest -- install it, then run this installer again."
+            want_ca="Go $gominor for Mavericks needs ca-certs installed first: https://github.com/Mavergreen/ca-certs/releases/latest -- install it, then run this installer again."
             mark="$(sudo sh -c 'if [ -f /var/log/install.log ]; then wc -l < /var/log/install.log; else echo 0; fi' | tr -d ' ')"
             if out="$(sudo installer -pkg "$npkg" -target / 2>&1)"; then
               printf '%s\n' "$out"; echo "FAIL: the native pkg installed on a guest without clang22"; exit 1
@@ -464,11 +472,14 @@ jobs:
               || { printf '%s\n' "$out" "$log" | tail -40; echo "FAIL: the refusal is not: $want"; exit 1; }
             printf '%s\n%s\n' "$out" "$log" | grep -F "$want_sdk" \
               || { printf '%s\n' "$out" "$log" | tail -40; echo "FAIL: the refusal does not also say: $want_sdk"; exit 1; }
+            printf '%s\n%s\n' "$out" "$log" | grep -F "$want_ca" \
+              || { printf '%s\n' "$out" "$log" | tail -40; echo "FAIL: the refusal does not also say: $want_ca"; exit 1; }
             [ ! -e "/usr/local/mavergreen/go$GO_LINE/bin/go" ] || { echo "FAIL: the refused install left go$GO_LINE behind"; exit 1; }
-            echo "ok   the native pkg refuses without clang22 and sdk10-9: $want / $want_sdk"
+            echo "ok   the native pkg refuses without clang22, sdk10-9 and ca-certs: $want / $want_sdk / $want_ca"
             sudo installer -pkg guest/longboat/longboat-*.pkg -target /
             sudo /usr/local/mavergreen/longboat/bin/longboat sdk install 10.9
             sudo installer -pkg guest/clang22/mavericks-clang-22-native-*.pkg -target /
+            sudo installer -pkg guest/ca-certs/ca-certs-*.pkg -target /
             sudo installer -pkg "$npkg" -target /
             got="$(sed -n '/<key>version<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "/usr/local/mavergreen/go$GO_LINE/mavergreen.plist" | sed -n 1p)"
             [ "$got" = "$VER" ] || { echo "FAIL: installed go$GO_LINE manifest says '$got', this run built $VER"; exit 1; }
@@ -486,6 +497,7 @@ jobs:
     needs: [version-check, build]
     if: needs.version-check.outputs.publish == 'yes'
     runs-on: macos-26
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
@@ -495,14 +507,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Read the clang22 pin
+      - name: Read the clang22 and ca-certs pins
         id: pins
-        run: echo "clang22=$(tr -d '[:space:]' < components/clang22/version)" >> "$GITHUB_OUTPUT"
-      - name: Install mavericks-shipyard and clang22-cross
-        # clang22-cross brings what it requires, sdk10-9 (by Longboat); the cross pkg needs both.
+        run: |
+          { echo "clang22=$(tr -d '[:space:]' < components/clang22/version)"
+            echo "cacerts=$(tr -d '[:space:]' < components/ca-certs/version)"; } >> "$GITHUB_OUTPUT"
+      - name: Install mavericks-shipyard, clang22-cross and ca-certs
+        # clang22-cross brings what it requires, sdk10-9 (by Longboat); the cross pkg needs both, and ca-certs
+        # (golang-port 2.0.0's package.sh requires it of both pkgs).
         uses: Mavergreen/shipyard/.github/actions/install@v1
         with:
-          products: clang22-cross@${{ steps.pins.outputs.clang22 }}
+          products: clang22-cross@${{ steps.pins.outputs.clang22 }} ca-certs@${{ steps.pins.outputs.cacerts }}
       - uses: actions/download-artifact@v8
         with:
           name: golang-go${{ needs.version-check.outputs.line }}

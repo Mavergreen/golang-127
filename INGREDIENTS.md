@@ -13,6 +13,7 @@ port. An own-upstream bump cuts `<upstream>-mavericks.1`; an ingredient bump cut
 | golang-port (the trust overlay and the build chain) | `components/golang-port/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/golang-port, tags `v*`) | watched path → repackage dispatched |
 | clang22 (compiles and links everything; both pkgs require it) | `components/clang22/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/clang-22) | watched path → repackage dispatched |
 | longboat (CI only: `on-target` installs it in the 10.9 guest and runs `longboat sdk install 10.9`, because clang22's preinstall requires sdk10-9; nothing of it ships) | `components/longboat/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/longboat, `YYYYMMDD.N` versioning) | not a watched path: a bump re-runs CI and releases nothing |
+| ca-certs (CI only: `on-target` installs it in the 10.9 guest before the native pkg, and `modern-smoke` with install@v1 `products:` before the cross pkg, because both pkgs require `ca-certs>=3.135.0-mavericks.3`, a floor golang-port's `build/package.sh` sets; nothing of it ships) | `components/ca-certs/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/ca-certs) | not a watched path: a bump re-runs CI and releases nothing |
 | curl.se CA bundle | `vendor/cacert.pem`, hash-pinned by `CA_SHA256` in `line.env` | ❌ **untrackable — manual refresh** (see below) | both are watched paths → repackage dispatched when the refresh lands |
 | Bootstrap Go (builds the toolchain) | `go-version: '1.27.x'` on `actions/setup-go` in `.github/workflows/release.yml` | ✅ github-actions `uses-with`, **capped to this line** (`<1.28`) | `release.yml` is not a watched path, so cut the repackage deliberately |
 | MacOSX10.9 SDK, Sparkle framework | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` is a *moving* tag, so content moves without any path changing (see below) |
@@ -83,7 +84,7 @@ SDK at sdk10-9's installed prefix (golang-port's PORT.md, "Fixed C-toolchain pat
 
 ## Trust
 
-- trust: keychain-union: tests/trust/smoke-trust.sh
+- trust: mavergreen-trust 1 and 2: tests/trust/acceptance-onbox.sh
 
 ## Conformance deviations
 
@@ -96,7 +97,6 @@ SDK at sdk10-9's installed prefix (golang-port's PORT.md, "Fixed C-toolchain pat
 - arm64:usr/local/mavergreen/go127/src/runtime/race/race_darwin_arm64.syso: upstream Go's prebuilt race-detector runtime object for darwin/arm64, shipped verbatim in std's source tree (the native pkg's GOROOT) and linked only into a user's -race build for that target; never run on 10.9
 - macos-runner:release.yml:modern-smoke: the cross pkg's arm64 toolchain is installed and run on current Apple Silicon macOS (check 37); exit: none while the cross pkg ships an arm64 toolchain
 - staged-by:golang-port: the two pkgs are staged by golang-port's `build/package.sh` (which calls `stage_product.sh`), pinned in `components/golang-port/version` and resolved by `build/port.sh`; this line holds only its inputs.
-- standalone-text:src/crypto/x509/root_keychainunion_darwin*.go: Go's darwin CA-bundle default list names where built programs find the family's trust store (PORT.md invariant 7); the toolchain never reads it
 
 ## Versioning
 

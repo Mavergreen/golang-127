@@ -1,0 +1,36 @@
+Keep a program's fallback roots from displacing ca-certs' compiled trust.
+initSystemRoots and SetFallbackRoots replace systemRoots with the pool a
+program passed to SetFallbackRoots (golang.org/x/crypto/x509roots/fallback)
+when GODEBUG=x509usefallbackroots=1, or when the loaded pool is empty. One
+guard in each returns before that swap when compiledTrustOwnsSystemRoots
+(root_compiledtrust_darwin.go) says a ready or broken store serves darwin's
+system roots: SystemCertPool keeps the store's anchors, or its store-broken
+error. A missing store (no ca-certs) and every other platform
+(root_compiledtrust_other.go returns false) keep upstream's fallback exactly.
+
+--- src/crypto/x509/root.go.orig
++++ src/crypto/x509/root.go
+@@ -50,6 +50,11 @@
+ 		systemRoots = nil
+ 	}
+ 
++	// darwin: a ready or broken ca-certs store keeps the system roots (root_compiledtrust_darwin.go).
++	if compiledTrustOwnsSystemRoots() {
++		return
++	}
++
+ 	if fallbackRoots == nil {
+ 		return // no fallbacks to try
+ 	}
+@@ -107,6 +112,11 @@
+ 
+ 	once.Do(func() { panic("unreachable") }) // asserts that system roots were indeed loaded before.
+ 
++	// darwin: a ready or broken ca-certs store keeps the system roots (root_compiledtrust_darwin.go).
++	if compiledTrustOwnsSystemRoots() {
++		return
++	}
++
+ 	forceFallbackRoots := x509usefallbackroots.Value() == "1"
+ 	systemCertsAvail := systemRoots != nil && (systemRoots.len() > 0 || systemRoots.systemPool)
+ 

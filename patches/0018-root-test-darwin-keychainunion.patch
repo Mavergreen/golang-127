@@ -1,44 +1,70 @@
-Align upstream's env tests with the keychain union on darwin. TestEnvVars and
+Align upstream's darwin tests with ca-certs' compiled trust. TestEnvVars and
 TestLoadSystemCertsLoadColonSeparatedDirs assert that SSL_CERT_FILE /
 SSL_CERT_DIR are the ONLY roots, which is upstream 1.27's darwin semantics and
-deliberately not ours (the union keeps the keychain and the distrust veto), so
-they skip on darwin and point at the TestKeychainUnion* tests that pin our
-behaviour. TestSSLCertEnvOverride keeps running: on darwin it now asserts that
-x509sslcertoverrideplatform has no effect. TestIssue51759 and TestHybridPool
-assume Apple's verifier is the darwin default (Apple's errors; AIA-fetched
-intermediates) and skip on darwin too. Other platforms unchanged.
+deliberately not ours (the compiled trust store serves darwin's system roots and
+SSL_CERT_* is not honoured), so they skip on darwin; the TestCompiledTrust*
+tests pin our behaviour. TestSSLCertEnvOverride keeps running: on darwin it
+asserts that x509sslcertoverrideplatform has no effect: the roots are ca-certs'
+compiled trust, or upstream's systemPool marker exactly when ca-certs is
+missing. TestIssue51759 and TestHybridPool assume Apple's verifier is the darwin
+default (Apple's errors; AIA-fetched intermediates) and skip on darwin too.
+TestFallback tests upstream's fallback swap, which darwin keeps only while
+ca-certs is missing (patch 0017), so on darwin it runs with a missing store
+(mavergreentrust.SetForTest), whatever the host has installed. crypto/tls's
+BoGo shim does the same: BoGo's runner fails a shim that writes to stderr, as a
+missing store's one line would. Other platforms unchanged.
 
 --- src/crypto/x509/root_test.go.orig
 +++ src/crypto/x509/root_test.go
-@@ -125,6 +125,9 @@
+@@ -6,6 +6,7 @@
+ 
+ import (
+ 	"bytes"
++	"crypto/internal/mavergreentrust"
+ 	"fmt"
+ 	"internal/testenv"
+ 	"os"
+@@ -27,6 +28,11 @@
+ }
+ 
+ func TestFallback(t *testing.T) {
++	if runtime.GOOS == "darwin" {
++		// darwin: upstream's fallback swap applies only while ca-certs is missing (patch 0017); a ready or
++		// broken store keeps the system roots, which TestCompiledTrustFallbackDoesNotDisplaceStore pins.
++		defer mavergreentrust.SetForTest(&mavergreentrust.Store{State: mavergreentrust.Missing})()
++	}
+ 	// call systemRootsPool so that the sync.Once is triggered, and we can
+ 	// manipulate systemRoots without worrying about our working being overwritten
+ 	systemRootsPool()
+@@ -125,6 +131,9 @@
  )
  
  func TestEnvVars(t *testing.T) {
 +	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
-+		t.Skip("darwin: the keychain union serves the system roots and SSL_CERT_* shapes its bundle files without replacing it (PORT.md); TestKeychainUnion* pin that")
++		t.Skip("darwin: the compiled trust store serves the system roots, and SSL_CERT_FILE and SSL_CERT_DIR are not honoured (PORT.md invariant 5); TestCompiledTrust* pin that")
 +	}
  	tmpDir := t.TempDir()
  	testCert, err := os.ReadFile("testdata/test-dir.crt")
  	if err != nil {
-@@ -252,6 +255,9 @@
+@@ -252,6 +261,9 @@
  // loadSystemRoots to load all the roots from the respective directories.
  // See https://golang.org/issue/35325.
  func TestLoadSystemCertsLoadColonSeparatedDirs(t *testing.T) {
 +	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
-+		t.Skip("darwin: the keychain union serves the system roots and SSL_CERT_* shapes its bundle files without replacing it (PORT.md); TestKeychainUnion* pin that")
++		t.Skip("darwin: the compiled trust store serves the system roots, and SSL_CERT_FILE and SSL_CERT_DIR are not honoured (PORT.md invariant 5); TestCompiledTrust* pin that")
 +	}
  	origFile, origDir := os.Getenv(certFileEnv), os.Getenv(certDirEnv)
  	origCertFiles := certFiles[:]
  
-@@ -358,11 +364,18 @@
+@@ -358,11 +370,18 @@
  		t.Fatalf("unexpected failure: %s", err)
  	}
  
 -	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
 +	switch runtime.GOOS {
 +	case "darwin", "ios":
-+		if p.systemPool {
-+			t.Fatal("darwin: x509sslcertoverrideplatform must have no effect -- go127 serves the keychain union either way (PORT.md)")
++		if p.systemPool == compiledTrustOwnsSystemRoots() {
++			t.Fatal("darwin: x509sslcertoverrideplatform must have no effect -- the systemPool marker (Apple's verifier) means exactly that ca-certs' compiled trust is missing (PORT.md)")
 +		}
 +	case "windows":
  		if !p.systemPool {
@@ -59,7 +85,7 @@ intermediates) and skip on darwin too. Other platforms unchanged.
  
  func TestIssue51759(t *testing.T) {
 +	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
-+		t.Skip("darwin: Go's verifier over the keychain union is the default, not Apple's (PORT.md); TestKeychainUnionSystemVerify* and TestKeychainUnionLegacySecTrust* cover Apple's verifier")
++		t.Skip("darwin: Go's verifier over the compiled trust store is the default, not Apple's (PORT.md invariant 1); Apple's verifier runs only when ca-certs is missing, and TestLegacySecTrust* cover it")
 +	}
  	if runtime.GOOS != "darwin" {
  		t.Skip("only affects darwin")
@@ -71,8 +97,32 @@ intermediates) and skip on darwin too. Other platforms unchanged.
  func TestHybridPool(t *testing.T) {
  	t.Parallel()
 +	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
-+		t.Skip("darwin: Go's verifier over the keychain union is the default, and it does no AIA fetching, so a leaf verified without intermediates fails; Apple's verifier (x509usefallbackroots=0) fetches them (PORT.md)")
++		t.Skip("darwin: Go's verifier over the compiled trust store is the default, and it does no AIA fetching, so a leaf verified without intermediates fails; Apple's verifier, which runs only when ca-certs is missing, fetches them (PORT.md invariant 8)")
 +	}
  	if !(runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios") {
  		t.Skipf("platform verifier not available on %s", runtime.GOOS)
  	}
+--- src/crypto/tls/bogo_shim_test.go.orig
++++ src/crypto/tls/bogo_shim_test.go
+@@ -7,6 +7,7 @@
+ import (
+ 	"bytes"
+ 	"crypto/internal/cryptotest"
++	"crypto/internal/mavergreentrust"
+ 	"crypto/x509"
+ 	"encoding/base64"
+ 	"encoding/json"
+@@ -185,6 +186,13 @@
+ 		return
+ 	}
+ 
++	if runtime.GOOS == "darwin" {
++		// darwin: BoGo tests crypto/tls against its own certificates, and its runner fails a shim that
++		// writes to stderr, as Current does once when ca-certs is missing. The shim runs as upstream,
++		// which is what a missing store means (PORT.md invariant 4), without that line.
++		mavergreentrust.SetForTest(&mavergreentrust.Store{State: mavergreentrust.Missing})
++	}
++
+ 	fmt.Printf("BoGo shim flags: %q", os.Args[1:])
+ 
+ 	// BoGo's HelloRetryRequest tests assume the client sends an initial

@@ -8,9 +8,10 @@ the chain loop adapted from Go 1.24's
 10.15+ keeps upstream's calls.
 
 Through Go 1.26 this patch also replaced darwin's loadSystemRoots here. Go 1.27
-moved loadSystemRoots into the shared root.go, so the keychain union is served
-from there now (patch 0016, root_keychainunion_darwin.go's
-keychainUnionPlatformRoots).
+moved loadSystemRoots into the shared root.go, so ca-certs' compiled trust is
+served from there now (patch 0016, golang-port's root_compiledtrust_darwin.go
+compiledTrustPlatformRoots). legacySecTrust and legacySecTrustEvaluate are
+golang-port's root_legacysectrust_darwin.go.
 
 --- src/crypto/x509/root_darwin.go.orig
 +++ src/crypto/x509/root_darwin.go
@@ -40,8 +41,8 @@ keychainUnionPlatformRoots).
  	// using TLS or OCSP for that.
  
 -	if ret, err := macos.SecTrustEvaluateWithError(trustObj); err != nil {
-+	if keychainUnionLegacySecTrust() {
-+		if err := keychainUnionLegacyEvaluate(c, opts, trustObj); err != nil {
++	if legacySecTrust() {
++		if err := legacySecTrustEvaluate(c, opts, trustObj); err != nil {
 +			return nil, err
 +		}
 +	} else if ret, err := macos.SecTrustEvaluateWithError(trustObj); err != nil {
@@ -60,7 +61,7 @@ keychainUnionPlatformRoots).
 -	for i := 0; i < macos.CFArrayGetCount(chainRef); i++ {
 -		certRef := macos.CFArrayGetValueAtIndex(chainRef, i)
 -		cert, err := exportCertificate(certRef)
-+	if keychainUnionLegacySecTrust() {
++	if legacySecTrust() {
 +		// Adapted from Go 1.24's loop, for macOS < 10.15 (no SecTrustCopyCertificateChain):
 +		// https://github.com/golang/go/blob/go1.24.13/src/crypto/x509/root_darwin.go
 +		for i := 0; i < macos.SecTrustGetCertificateCount(trustObj); i++ {

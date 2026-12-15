@@ -11,11 +11,13 @@ if grep -ril pkgsrc $scan 2>/dev/null | grep -v rename-check.sh | grep -q .; the
   fail=1
 fi
 [ -f build/extract-patches.sh ] && { echo "FAIL: extract-patches.sh not removed"; fail=1; }
-# spec: PORT.md, "Hook ↔ overlay interface" -- the overlay (crypto/x509's root_keychainunion* files and their testdata)
-#       comes from golang-port; this repo carries only hook patches, which edit upstream files.
-if grep -lE '^\+\+\+ src/crypto/x509/(root_keychainunion|testdata/keychainunion)' patches/*.patch 2>/dev/null | grep -q .; then
+# spec: PORT.md, "Hook ↔ overlay interface" -- the overlay (crypto/internal/mavergreentrust, crypto/x509's root_compiledtrust* and
+#       root_legacysectrust* files and their testdata, crypto/tls's compiled-trust tests) comes from golang-port; this repo carries
+#       only hook patches, which edit upstream files.
+overlay='^\+\+\+ src/crypto/(internal/mavergreentrust/|x509/(root_compiledtrust|root_legacysectrust|testdata/legacysectrust)|tls/(compiledtrust|handshake_compiledtrust))'
+if grep -lE "$overlay" patches/*.patch 2>/dev/null | grep -q .; then
   echo "FAIL: these patches add overlay files, which come from golang-port (its apply-overlay.sh refuses a file that already exists):"
-  grep -lE '^\+\+\+ src/crypto/x509/(root_keychainunion|testdata/keychainunion)' patches/*.patch
+  grep -lE "$overlay" patches/*.patch
   fail=1
 fi
 [ "$fail" = 0 ] && echo "rename-check OK"

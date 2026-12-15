@@ -4,8 +4,8 @@
 #   usage: sh build/mkpatch.sh <patch-file> [src/relative/path ...]
 # With no paths, uses the patch's own '+++' paths. Keeps the description (everything before the
 # first '--- ' line), so for a NEW patch write the description into the file first. A path absent
-# from go.pristine is emitted as a new file. golang-port's @SSLDIR@ substitution is reversed,
-# so the patch stays neutral about who packages the toolchain.
+# from go.pristine is emitted as a new file. The diff is kept verbatim: since golang-port 2.0.0 its
+# overlay substitutes nothing into the tree, so there is nothing to reverse.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/versions.sh"
@@ -20,7 +20,7 @@ for rel in "$@"; do
   old="$WORK/go.pristine/$rel"; [ -f "$old" ] || old=/dev/null
   rc=0; ( cd "$WORK/go" && diff -u "$old" "$rel" ) > "$tmp.d" || rc=$?
   [ "$rc" -le 1 ] || { echo "diff failed for $rel" >&2; rm -f "$tmp" "$tmp.d"; exit 1; }
-  sed -e "1s#^--- .*#--- $rel.orig#" -e "2s#^+++ .*#+++ $rel#" -e "s#$CA_DIR#@SSLDIR@#g" "$tmp.d" >> "$tmp"
+  sed -e "1s#^--- .*#--- $rel.orig#" -e "2s#^+++ .*#+++ $rel#" "$tmp.d" >> "$tmp"
 done
 rm -f "$tmp.d"
 cat "$tmp" > "$patch_file" && rm -f "$tmp"
