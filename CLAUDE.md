@@ -5,7 +5,7 @@ Cross-builds a **patched Go 1.27.1 toolchain that installs and runs on Mac OS X 
 auto-updater — entirely on modern hardware. No 10.9 build runner anywhere.
 
 **Status:** The Go 1.27 line, from its sibling `golang-126`, with the same trust semantics (ca-certs'
-compiled trust, from golang-port 2.0.0; hook patches 0005, 0006, 0010, 0013, 0016, 0017 and 0020, and test patches 0018 and 0021, tracked in `PORT.md`, plus golang-port's
+compiled trust, from golang-port 2.0.0; hook patches 0005, 0006, 0010, 0013, 0016, 0017 and 0022, and test patches 0018 and 0021, tracked in `PORT.md`, plus golang-port's
 overlay). Built and proven end to
 end on real 10.9.5 hardware (`ultimate-hat`) on 2026-09-26, installed side by side with
 golang-126: separate trees, updaters and feeds, the selection untouched, the trust
@@ -18,8 +18,8 @@ which install `/usr/local/mavergreen/go127` and `/usr/local/mavergreen/go127-cro
 
 - **The build chain is golang-port's** (`Mavergreen/golang-port`, pinned in
   `components/golang-port/version`). This repo holds only the line's inputs: `UPSTREAM_VERSION`,
-  `components/{recaulk,clang22,golang-port}/version`, `line.env` (`CROSS_MIN_OS`, `CA_SHA256`), the hook
-  `patches/`, `vendor/cacert.pem` and the release notes (the updater's icon and public key, and the pkgs'
+  `components/{recaulk,clang22,golang-port}/version`, `line.env` (`CROSS_MIN_OS`), the hook
+  `patches/` and the release notes (the updater's icon and public key, and the pkgs'
   Welcome text, are golang-port's). `build/port.sh` resolves the port:
   `GOLANG_PORT_DIR` on a dev box (announced `UNPINNED`; refused when `MAVERGREEN_RELEASE=yes`), else the
   pinned release tarball verified against its `SHA256SUMS`. Every step is

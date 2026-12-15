@@ -13,14 +13,13 @@ port. An own-upstream bump cuts `<upstream>-mavericks.1`; an ingredient bump cut
 | golang-port (the trust overlay and the build chain) | `components/golang-port/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/golang-port, tags `v*`) | watched path → repackage dispatched |
 | clang22 (compiles and links everything; both pkgs require it) | `components/clang22/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/clang-22) | watched path → repackage dispatched |
 | longboat (CI only: `on-mavericks` installs it in the 10.9 guest and runs `longboat sdk install 10.9`, because clang22's preinstall requires sdk10-9; nothing of it ships) | `components/longboat/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/longboat, `YYYYMMDD.N` versioning) | not a watched path: a bump re-runs CI and releases nothing |
-| ca-certs (CI only: `on-mavericks` installs it in the 10.9 guest before the native pkg, and `modern-smoke` with install@v1 `products:` before the cross pkg, because both pkgs require `ca-certs>=3.135.0-mavericks.3`, a floor golang-port's `build/package.sh` sets; nothing of it ships) | `components/ca-certs/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/ca-certs) | not a watched path: a bump re-runs CI and releases nothing |
-| curl.se CA bundle | `vendor/cacert.pem`, hash-pinned by `CA_SHA256` in `line.env` | ❌ **untrackable — manual refresh** (see below) | both are watched paths → repackage dispatched when the refresh lands |
+| ca-certs (CI only: `on-mavericks` installs it at this pin in the 10.9 guest before the native pkg, and `modern-smoke` with install@v1 `products:` installs `3.135.0-mavericks.3` before the cross pkg, because both pkgs require `ca-certs>=3.135.0-mavericks.3`, a floor golang-port's `build/package.sh` sets, and the cross pkg's install proves the floor; nothing of it ships) | `components/ca-certs/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/ca-certs) | not a watched path: a bump re-runs CI and releases nothing |
 | Bootstrap Go (builds the toolchain) | `go-version: '1.27.x'` on `actions/setup-go` in `.github/workflows/release.yml` | ✅ github-actions `uses-with`, **capped to this line** (`<1.28`) | `release.yml` is not a watched path, so cut the repackage deliberately |
 | MacOSX10.9 SDK, Sparkle framework | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` is a *moving* tag, so content moves without any path changing (see below) |
 
-Not ingredients: `patches/` (the hook patches) and `line.env`'s other constants are this repo's own recipe — a change there is
-a repackage you cut deliberately (`workflow_dispatch` with `local_release=true`), not something
-Renovate drives.
+Not ingredients: `patches/` (the hook patches) and `line.env`'s cross floor (`CROSS_MIN_OS`) are this repo's own recipe, not
+something Renovate drives. A change to `patches/` is a repackage you cut deliberately (`workflow_dispatch` with
+`local_release=true`); `line.env` is a watched path, so a change there dispatches its repackage itself.
 
 ## Why the bootstrap Go is capped to this line
 
@@ -37,34 +36,6 @@ repo.
 
 So it is capped `<1.27` like the line itself, and still tracked within it: 1.26.x bootstrap updates
 land normally. Raising the cap is the same deliberate act as creating a new line repo.
-
-## Why the CA bundle is untracked
-
-`CA_URL` is a rolling URL (`https://curl.se/ca/cacert.pem`), so there is no version for Renovate to
-compare — and scraping curl.se's extract page for the current date would be exactly the fragile
-tracker we don't want.
-
-Nothing drifts in the meantime, because the bundle is **vendored**: golang-port's `build/fetch-ca.sh` uses the
-committed `vendor/cacert.pem` and verifies it against `CA_SHA256`, and only re-downloads when that
-file is absent or `MAVERICKS_CA_REFRESH=1` says to. Builds are reproducible and a rotation upstream
-changes nothing here until someone chooses to take it.
-
-So the cost of being untracked is not a broken build — it's that **nobody is told** when Mozilla
-publishes new roots. Refresh deliberately:
-
-```sh
-MAVERICKS_CA_REFRESH=1 LINE_ROOT="$PWD" sh "$(sh build/port.sh)/build/fetch-ca.sh"
-# it downloads and stops: "FATAL: CA bundle sha256 mismatch: got <new> want <old>"
-# put <new> into CA_SHA256 in line.env, then run the same command again: it verifies and rewrites vendor/cacert.pem
-# commit both files
-```
-
-That commit touches `line.env` *and* `vendor/cacert.pem`, both of which the repackage
-caller watches, so the rebuilt-with-new-roots release cuts itself.
-
-If the silence ever matters more than the simplicity, the clean fix is a dated pin
-(`https://curl.se/ca/cacert-YYYY-MM-DD.pem`) plus a Renovate custom datasource over curl.se's
-extract page — a real version to bump instead of a bare hash.
 
 ## Why `shipyard@v1` is a blind spot
 

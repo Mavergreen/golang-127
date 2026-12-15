@@ -1,15 +1,23 @@
-Add crypto/internal/mavergreentrust to go/build's dependency graph, between crypto/x509/pkix and
-crypto/x509. The package (an overlay file set, golang-port) reads ca-certs' compiled trust store
-with only crypto, encoding/hex, encoding/pem, os, path/filepath, sync and their ancestors, so
-crypto/x509 and crypto/tls can both import it. TestDependencies must pass with it in place.
+Add crypto/internal/mavergreentrust to go/build's dependency graph, on its own rule below
+crypto/x509/internal/macos, and let that chain (crypto/x509, then crypto/tls) import it. The package (an
+overlay file set, golang-port) imports only bytes, crypto/sha1, crypto/sha256, encoding/hex, encoding/pem,
+errors, io, io/fs, os, path/filepath, strconv, strings, sync and sync/atomic: CRYPTO, encoding/hex and
+encoding/pem (which brings FMT, and with it os and path/filepath) cover them all, and nothing of
+crypto/x509's chain. TestDependencies must pass with it in place.
 
 --- src/go/build/deps_test.go.orig
 +++ src/go/build/deps_test.go
-@@ -623,6 +623,7 @@
- 	golang.org/x/crypto/chacha20poly1305, crypto/tls/internal/fips140tls
+@@ -619,8 +619,12 @@
+ 	CRYPTO-MATH, golang.org/x/crypto/chacha20poly1305
+ 	< crypto/hpke;
+ 
++	CRYPTO, encoding/hex, encoding/pem
++	< crypto/internal/mavergreentrust;
++
+ 	CRYPTO-MATH, NET, container/list, encoding/hex, encoding/pem, crypto/hpke,
+-	golang.org/x/crypto/chacha20poly1305, crypto/tls/internal/fips140tls
++	golang.org/x/crypto/chacha20poly1305, crypto/tls/internal/fips140tls,
++	crypto/internal/mavergreentrust
  	< crypto/x509/internal/macos
  	< crypto/x509/pkix
-+	< crypto/internal/mavergreentrust
  	< crypto/x509
- 	< crypto/tls;
- 

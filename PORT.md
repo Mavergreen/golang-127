@@ -30,7 +30,7 @@ brainstorm, never inside a port.
 5. **Nothing displaces the store.** `SSL_CERT_FILE` and `SSL_CERT_DIR` are not honoured on darwin;
    `GODEBUG=x509usefallbackroots`, `GODEBUG=x509sslcertoverrideplatform` and `SetFallbackRoots` do not replace a ready or
    broken store (0017).
-6. **crypto/tls checks what x509 cannot see, on both sides** (0020): an unparseable denied peer certificate fails denied,
+6. **crypto/tls checks what x509 cannot see, on both sides** (0022): an unparseable denied peer certificate fails denied,
    and a pinned connection gets the leaf veto and the broken-store failure first: a client with `InsecureSkipVerify` and a
    callback, or a server with `RequestClientCert` or `RequireAnyClientCert` and `VerifyPeerCertificate` or
    `VerifyConnection`. A server that verifies client certificates gets the x509 veto through `Verify`. A pinned session
@@ -57,13 +57,13 @@ goes red on the line.
 | 0016 `root.go` (`loadSystemRoots`) | `compiledTrustPlatformRoots` (darwin: `root_compiledtrust_darwin.go`; elsewhere: `root_compiledtrust_other.go`) |
 | 0017 `root.go` (`systemRootsPool`, `initSystemRoots`, `SetFallbackRoots`) | `compiledTrustFollowSystemRoots`, `compiledTrustOwnsSystemRoots` |
 | 0018 `root_test.go`, `verify_test.go`, `hybrid_pool_test.go`, crypto/tls's `bogo_shim_test.go` | `compiledTrustOwnsSystemRoots` (`TestSSLCertEnvOverride`), `mavergreentrust.SetForTest` (`TestFallback`, the BoGo shim) |
-| 0020 crypto/tls's `handshake_client.go` (`verifyServerCertificate`, `loadSession`), `handshake_server.go` (`processCertsFromClient`, `checkForResumption`) and `handshake_server_tls13.go` (`checkForResumption`'s PSK loop) | `mavergreentrust.Current`, `mavergreentrust.Store.CheckRaw`, `mavergreentrust.Store.CheckLeaf` |
 | 0021 go/build's `deps_test.go` | — (places `crypto/internal/mavergreentrust` in the dependency graph) |
+| 0022 crypto/tls's `handshake_client.go` (`verifyServerCertificate`, `loadSession`), `handshake_server.go` (`processCertsFromClient`, `checkForResumption`) and `handshake_server_tls13.go` (`checkForResumption`'s PSK loop) | `mavergreentrust.Current`, `mavergreentrust.Store.CheckRaw`, `mavergreentrust.Store.CheckLeaf` |
 
 | Overlay file (golang-port) | Uses from hooks |
 |---|---|
 | `root_legacysectrust_darwin.go` | 0005/0006's `internal/macos` wrappers (`SecTrustGetCssmResultCode`, `SecTrustResultType`) |
-| crypto/tls's `*_test.go` | 0020's checks |
+| crypto/tls's `*_test.go` | 0022's checks (`verifyServerCertificate`, `processCertsFromClient`, `loadSession`, `checkForResumption` and the TLS 1.3 PSK loop) |
 | `crypto/internal/mavergreentrust` | 0021's place in `deps_test.go` |
 
 ### Upstream internals the overlay relies on
@@ -98,14 +98,14 @@ Hook. Appends `-Wno-unknown-pragmas` to runtime/cgo's flags. *Why:* 10.9's syste
 on newer pragmas and runtime/cgo builds with `-Werror`, so on-box cgo builds fail. Diagnostic-only.
 *Reconsider:* if runtime/cgo drops `-Werror` or its pragmas.
 
-### 0005-macos-sectrustsettings-wrappers.patch
+### 0005-macos-legacy-sectrust-wrappers.patch
 Hook. Restores the older-macOS SecTrust calls upstream removed in 1.26 (Go 1.24 code: `SecTrustResultType`,
 `SecTrustGetCertificateCount`, `SecTrustGetCertificateAtIndex`), plus `SecTrustGetCssmResultCode`, an original wrapper in the
 same shape; `SecTrustEvaluate` is still upstream's. *Why:* invariant 8 — Apple's verifier below 10.15 needs the older calls
 (0013 and golang-port's `root_legacysectrust_darwin.go`). The SecTrustSettings wrappers this patch restored for the keychain
-union went with it in golang-port 2.0.0; the file name is kept. *Reconsider:* never while 10.9 is a target.
+union went with it in golang-port 2.0.0, and from golang-port 2.1.0 the file is named for what it restores. *Reconsider:* never while 10.9 is a target.
 
-### 0006-macos-sectrustsettings-trampolines.patch
+### 0006-macos-legacy-sectrust-trampolines.patch
 Hook. The assembly trampolines for 0005's wrappers. *Why/Reconsider:* as 0005.
 
 ### 0010-verify-compiledtrust.patch
@@ -154,7 +154,7 @@ otherwise replace the store as `SystemCertPool`, and a broken store's error with
 missing store and other platforms keep upstream's fallback. *Reconsider:* only if upstream moves the
 fallback swap out of `root.go`.
 
-### 0018-root-test-darwin-keychainunion.patch
+### 0018-root-test-darwin-compiledtrust.patch
 Hook (tests). Upstream tests that assert upstream's darwin semantics skip on darwin: `TestEnvVars`
 and `TestLoadSystemCertsLoadColonSeparatedDirs` (env-exclusive roots; `SSL_CERT_*` is not honoured here —
 invariant 5), and `TestIssue51759` (verify_test.go) and `TestHybridPool` (hybrid_pool_test.go), which
@@ -168,7 +168,7 @@ whatever the host has installed; golang-port's `TestCompiledTrustFallbackDoesNot
 crypto/tls's BoGo shim (`bogo_shim_test.go`) does the same on darwin, because BoGo's runner fails a shim that writes to
 stderr, as a missing store's one line would. golang-port's `tests/on-target/run.sh` requires all four skips, each with its
 reason, and `TestFallback` passing. *Reconsider:* when upstream's tests stop asserting upstream's darwin semantics; when the
-reasons change, golang-port's suite changes its match with them. The file name predates golang-port 2.0.0.
+reasons change, golang-port's suite changes its match with them.
 
 ### 0019-cmd-link-macos-default-10.9.patch
 Hook. A darwin/amd64 link defaults to minimum OS 10.9 instead of Go's 13.0; `-ldflags=-macos=X` still
@@ -177,7 +177,17 @@ linker is lld (clang22), which warns on every link when Go's go.o claims 13.0 wh
 10.9; Apple's old ld64 was silent. The binary's floor was already 10.9. golang-port's on-target suite fails
 on that warning. *Reconsider:* when Go's own default drops to 10.9 or below (never), or 10.9 stops being a target.
 
-### 0020-tls-compiledtrust.patch
+### 0021-deps-test-mavergreentrust.patch
+Hook (tests). `go/build`'s `deps_test.go` gives `crypto/internal/mavergreentrust` a rule of its own, `CRYPTO,
+encoding/hex, encoding/pem < crypto/internal/mavergreentrust`, and adds it to the head of the chain that ends in
+`crypto/x509` and `crypto/tls`. Its imports (bytes, crypto/sha1, crypto/sha256, encoding/hex, encoding/pem, errors,
+io, io/fs, os, path/filepath, strconv, strings, sync, sync/atomic) are all under those three (encoding/pem brings FMT,
+and with it os and path/filepath), so it is allowed nothing of crypto/x509's chain. *Why:* `TestDependencies` fails
+for any std import its graph does not allow, and the new internal package (golang-port overlay) is imported by
+crypto/x509 and, through 0022, by crypto/tls. *Reconsider:* when upstream reorders that part of the graph, or the
+package gains an import outside those three.
+
+### 0022-tls-compiledtrust.patch
 Hook. The same two checks on each side, calling `crypto/internal/mavergreentrust`: in `handshake_client.go`'s
 `verifyServerCertificate`, and in `handshake_server.go`'s `processCertsFromClient` (TLS 1.2 and 1.3). A peer
 certificate x509 cannot parse is checked on its raw bytes (`CheckRaw`): if a ready store denies it, the handshake
@@ -201,18 +211,10 @@ exclude one another. *Reconsider:* when upstream reshapes `verifyServerCertifica
 (handshake_client.go), `checkForResumption` (handshake_server.go) or the PSK loop of handshake_server_tls13.go's
 `checkForResumption`.
 
-### 0021-deps-test-mavergreentrust.patch
-Hook (tests). `go/build`'s `deps_test.go` places `crypto/internal/mavergreentrust` between `crypto/x509/pkix`
-and `crypto/x509`. *Why:* `TestDependencies` fails for any std import its graph does not allow, and the new
-internal package (golang-port overlay) is imported by crypto/x509 and, through 0020, by crypto/tls; its own
-imports (crypto hashes, encoding/hex, encoding/pem, os, path/filepath, sync) sit below that point. crypto/tls
-needs no line of its own: it already sits above crypto/x509. *Reconsider:* when upstream reorders that part of
-the graph, or the package gains an import above it.
-
 ## Not carried here
 
-- The CA bundle itself (`vendor/cacert.pem`, curl.se's Mozilla export, installed at `etc/openssl`) is an ingredient,
-  not a change — see INGREDIENTS.md. No Go program reads it since golang-port 2.0.0; retiring it is queued in golang-port.
+- No CA bundle: Go programs read ca-certs' compiled trust, and from golang-port 2.1.0 the line vendors no Mozilla bundle and
+  neither pkg ships one.
 - ca-certs' compiled trust, its compiler and its consumer table are ca-certs' (`Mavergreen/ca-certs`), a declared require
   of both pkgs (golang-port's `build/package.sh`).
 - The 10.9 back-fill archive is an ingredient (`Mavergreen/recaulk`, pinned in `components/recaulk/version`).
