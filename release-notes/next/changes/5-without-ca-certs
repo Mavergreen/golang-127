@@ -1,0 +1,1 @@
+Without ca-certs, a Go program falls back to the Mac's own verifier and says once that ca-certs is not installed.

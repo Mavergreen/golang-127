@@ -1,0 +1,74 @@
+Verify against ca-certs' compiled trust (root_compiledtrust.go). Verify's
+results are named so one deferred hook can rewrite a failure; its isValid
+call therefore assigns err rather than declaring it.
+
+After the errNotParsed checks, compiledTrustBeforeVerify fails every
+verification while the store is broken (store-broken, even with
+caller-supplied Roots), and with a ready store and no caller Roots serves the
+store's anchors as the roots, so the darwin systemVerify path is not taken.
+A missing store (and every GOOS but darwin) leaves upstream untouched.
+
+Once chains are built, compiledTrustFilterDenied drops every chain holding a
+cert, or the anchor it reaches, whose sha256, sha1 or (format 2) tbs-sha256 is
+in deny, and none left is denied. The deferred compiledTrustAfterVerify runs
+the deny probe on any other failure, so a denied cert anywhere on a path from
+the leaf turns "untrusted", "expired" or a name mismatch into denied; it never
+turns a failure into success. Denied and store-broken errors are
+*mavergreentrust.Error: the filter's and the store-broken one unwrap to
+UnknownAuthorityError, and the probe's wraps the original failure.
+
+The veto applies regardless of VerifyOptions.KeyUsages.
+
+--- src/crypto/x509/verify.go.orig
++++ src/crypto/x509/verify.go
+@@ -547,7 +547,7 @@
+ // Certificates other than c in the returned chains should not be modified.
+ //
+ // WARNING: this function doesn't do any revocation checking.
+-func (c *Certificate) Verify(opts VerifyOptions) ([][]*Certificate, error) {
++func (c *Certificate) Verify(opts VerifyOptions) (chains [][]*Certificate, err error) {
+ 	// Platform-specific verification needs the ASN.1 contents so
+ 	// this makes the behavior consistent across platforms.
+ 	if len(c.Raw) == 0 {
+@@ -563,6 +563,18 @@
+ 		}
+ 	}
+ 
++	// ca-certs' compiled trust (root_compiledtrust.go): a broken store fails
++	// every verification; a ready store's anchors are the roots when the
++	// caller supplies none. Failures get the deny probe: denied beats untrusted.
++	if err := compiledTrustBeforeVerify(c, &opts); err != nil {
++		return nil, err
++	}
++	defer func() {
++		if err != nil {
++			chains, err = nil, compiledTrustAfterVerify(c, &opts, err)
++		}
++	}()
++
+ 	// Use platform verifiers, where available, if Roots is from SystemCertPool.
+ 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+ 		// Don't use the system verifier if the system pool was replaced with a non-system pool,
+@@ -589,7 +601,7 @@
+ 		}
+ 	}
+ 
+-	err := c.isValid(leafCertificate, nil, &opts)
++	err = c.isValid(leafCertificate, nil, &opts)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -611,6 +623,13 @@
+ 		}
+ 	}
+ 
++	// Drop every chain with a cert, or the anchor it reaches, that ca-certs
++	// denies; none left is denied.
++	candidateChains, err = compiledTrustFilterDenied(c, candidateChains)
++	if err != nil {
++		return nil, err
++	}
++
+ 	anyKeyUsage := false
+ 	for _, eku := range opts.KeyUsages {
+ 		if eku == ExtKeyUsageAny {
