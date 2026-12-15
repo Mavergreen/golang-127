@@ -33,7 +33,8 @@ brainstorm, never inside a port.
 6. **crypto/tls checks what x509 cannot see, on both sides** (0020): an unparseable denied peer certificate fails denied,
    and a pinned connection gets the leaf veto and the broken-store failure first: a client with `InsecureSkipVerify` and a
    callback, or a server with `RequestClientCert` or `RequireAnyClientCert` and `VerifyPeerCertificate` or
-   `VerifyConnection`. A server that verifies client certificates gets the x509 veto through `Verify`.
+   `VerifyConnection`. A server that verifies client certificates gets the x509 veto through `Verify`. A pinned session
+   whose leaf is now denied, or whose store is now broken, is not resumed.
    x509 callers holding unparseable bytes get Go's parse error; the deny reason is reported on crypto/tls's path.
 7. **Go has no DANE**; the pinned-key check is `TestCompiledTrustDANEAndPinLeaf`.
 8. **Apple's verifier works on every macOS**: below 10.15 `systemVerify` uses `SecTrustEvaluate` and
@@ -191,9 +192,12 @@ unparseable-certificate deny reason applies there too (upstream fails that hands
 one fails denied instead). *Why:* invariant 6 — x509's veto (0010, overlay) never sees bytes it cannot parse, nor a
 pinned connection that skips `Verify`; a pin is a verification on either side.
 x509 callers holding unparseable bytes get Go's parse error; the deny reason is reported on crypto/tls's path.
-A handshake reads one ca-certs build: each check calls `Current` once, and on each side the two checks and x509's
-`Verify` exclude one another. Resumption is not re-checked against a newer build (golang-port invariant 1): the full handshake
-checked those certificates. *Reconsider:* when upstream reshapes `verifyServerCertificate` or `processCertsFromClient`.
+A pinned session (the client's `InsecureSkipVerify` with either callback, in `loadSession`; the server's condition above,
+for a session carrying client certificates, in TLS 1.2's `checkForResumption` and TLS 1.3's PSK loop) is not resumed when
+`CheckLeaf` now fails on its leaf, so the full handshake that follows fails denied or store-broken. A verified session is
+re-checked by upstream's `anyValidVerifiedChain`, which on darwin runs `Verify` on the whole chain (golang-port invariant 1).
+Each decision reads one ca-certs build: each check calls `Current` once, and on each side the checks and x509's `Verify`
+exclude one another. *Reconsider:* when upstream reshapes `verifyServerCertificate` or `processCertsFromClient`.
 
 ### 0021-deps-test-mavergreentrust.patch
 Hook (tests). `go/build`'s `deps_test.go` places `crypto/internal/mavergreentrust` between `crypto/x509/pkix`
