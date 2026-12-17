@@ -1,0 +1,1 @@
+Rebuild Go programs to honor ca-certs format 3 denials for specific hosts. Formats 1 and 2 remain supported.

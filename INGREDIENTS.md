@@ -55,6 +55,8 @@ SDK at sdk10-9's installed prefix (golang-port's PORT.md, "Fixed C-toolchain pat
 
 ## Trust
 
+Go also reads format 3 host denials with golang-port 4.0.0. Rebuild applications to use this support.
+
 - trust: mavergreen-trust 1 and 2: tests/trust/acceptance-onbox.sh
 
 ## Conformance deviations

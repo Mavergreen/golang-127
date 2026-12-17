@@ -58,7 +58,7 @@ goes red on the line.
 | 0017 `root.go` (`systemRootsPool`, `initSystemRoots`, `SetFallbackRoots`) | `compiledTrustFollowSystemRoots`, `compiledTrustOwnsSystemRoots` |
 | 0018 `root_test.go`, `verify_test.go`, `hybrid_pool_test.go`, crypto/tls's `bogo_shim_test.go` | `compiledTrustOwnsSystemRoots` (`TestSSLCertEnvOverride`), `mavergreentrust.SetForTest` (`TestFallback`, the BoGo shim) |
 | 0021 go/build's `deps_test.go` | — (places `crypto/internal/mavergreentrust` in the dependency graph) |
-| 0022 crypto/tls's `handshake_client.go` (`verifyServerCertificate`, `loadSession`), `handshake_server.go` (`processCertsFromClient`, `checkForResumption`) and `handshake_server_tls13.go` (`checkForResumption`'s PSK loop) | `mavergreentrust.Current`, `mavergreentrust.Store.CheckRaw`, `mavergreentrust.Store.CheckLeaf` |
+| 0022 crypto/tls's `common.go` (`anyValidVerifiedChain`), `handshake_client.go` (`verifyServerCertificate`, `loadSession`), `handshake_server.go` (`processCertsFromClient`, `checkForResumption`) and `handshake_server_tls13.go` (`checkForResumption`'s PSK loop) | `mavergreentrust.Current`, `mavergreentrust.Store.CheckRaw`, `mavergreentrust.Store.CheckLeaf`, `CheckRawForHost`, `CheckLeafForHost` |
 
 | Overlay file (golang-port) | Uses from hooks |
 |---|---|
@@ -114,7 +114,9 @@ Hook. Names `Verify`'s results and calls golang-port's compiled-trust hooks: aft
 anchors are the roots when the caller gives none) returns the store the rest of `Verify` passes to a
 deferred `compiledTrustAfterVerifyIn` (the deny probe: denied beats untrusted) and to
 `compiledTrustFilterDeniedIn` where chains are built (drops every chain holding a denied cert or
-anchor). *Why:* anchors alone cannot reject a denied intermediate that also chains to a trusted root,
+anchor). With golang-port 4.0.0 both filter and probe use `VerifyOptions.DNSName` for format 3 host rows.
+When the name is absent, any matching scoped digest denies. Formats 1 and 2 retain their global rules.
+*Why:* anchors alone cannot reject a denied intermediate that also chains to a trusted root,
 and ca-certs' contract reports denied over untrusted; one store per verification, so a build
 ca-certs publishes mid-verification never mixes with the one it started on (needs golang-port 3.0.0).
 *Reconsider:* never while Go reads ca-certs' compiled trust.
@@ -188,8 +190,9 @@ crypto/x509 and, through 0022, by crypto/tls. *Reconsider:* when upstream reorde
 package gains an import outside those three.
 
 ### 0022-tls-compiledtrust.patch
-Hook. The same two checks on each side, calling `crypto/internal/mavergreentrust`: in `handshake_client.go`'s
-`verifyServerCertificate`, and in `handshake_server.go`'s `processCertsFromClient` (TLS 1.2 and 1.3). A peer
+Hook. The client uses `CheckRawForHost` and `CheckLeafForHost` with `ServerName`, or the outer name
+for a rejected ECH. A server checking a client has no peer DNS identity.
+Both `verifyServerCertificate` and `processCertsFromClient` check raw bytes and pins in TLS 1.2 and 1.3. A peer
 certificate x509 cannot parse is checked on its raw bytes (`CheckRaw`): if a ready store denies it, the handshake
 fails `denied` (a `CertificateVerificationError` wrapping `ErrDenied`, with no `UnverifiedCertificates`) instead of
 upstream's parse error. When x509 verification will not run but a callback that sees the peer's certificates will,
@@ -202,12 +205,15 @@ unparseable-certificate deny reason applies there too (upstream fails that hands
 one fails denied instead). *Why:* invariant 6 — x509's veto (0010, overlay) never sees bytes it cannot parse, nor a
 pinned connection that skips `Verify`; a pin is a verification on either side.
 x509 callers holding unparseable bytes get Go's parse error; the deny reason is reported on crypto/tls's path.
+Switching from certificate verification to a pin forces a fresh handshake so the callback cannot see stale verified chains.
 A pinned session (the client's `InsecureSkipVerify` with either callback, in `loadSession`; the server's condition above,
 for a session carrying client certificates, in TLS 1.2's `checkForResumption` and TLS 1.3's PSK loop) is not resumed when
-`CheckLeaf` now fails on its leaf, so the full handshake that follows fails denied or store-broken. A verified session is
-re-checked by upstream's `anyValidVerifiedChain`, which on darwin runs `Verify` on the whole chain (golang-port invariant 1).
-Each decision reads one ca-certs build: each check calls `Current` once, and on each side the checks and x509's `Verify`
-exclude one another. *Reconsider:* when upstream reshapes `verifyServerCertificate`, `processCertsFromClient`, `loadSession`
+`CheckLeaf` now fails on its leaf, so the full handshake that follows fails denied or store-broken. For a verified session,
+`anyValidVerifiedChain` checks every cached certificate against one build before its usual verification.
+A denial or broken store forces a new handshake so callbacks cannot receive stale denied chains.
+The client supplies `ServerName` as `DNSName` for the cached check and for full chain verification.
+A root-only check clears that field to avoid testing the root against the leaf's name.
+*Reconsider:* when upstream reshapes `anyValidVerifiedChain`, `verifyServerCertificate`, `processCertsFromClient`, `loadSession`
 (handshake_client.go), `checkForResumption` (handshake_server.go) or the PSK loop of handshake_server_tls13.go's
 `checkForResumption`.
 

@@ -13,11 +13,12 @@ serves the store's anchors as the roots, so the darwin systemVerify path is
 not taken. A missing store (and every GOOS but darwin) leaves upstream
 untouched.
 
-Once chains are built, compiledTrustFilterDeniedIn drops every chain holding a
-cert, or the anchor it reaches, whose sha256, sha1 or (format 2) tbs-sha256 is
-in deny, and none left is denied. The deferred compiledTrustAfterVerifyIn runs
-the deny probe on any other failure, so a denied cert anywhere on a path from
-the leaf turns "untrusted", "expired" or a name mismatch into denied; it never
+Once chains are built, compiledTrustFilterDeniedIn drops every chain
+holding a denied certificate, including the anchor. Both filter and probe
+use opts.DNSName for format 3 host rows. With no name a matching digest
+still denies. The deferred compiledTrustAfterVerifyIn runs the deny probe
+on any other failure, so a denied cert anywhere on a path from the leaf
+turns "untrusted", "expired" or a name mismatch into denied. It never
 turns a failure into success. Denied and store-broken errors are
 *mavergreentrust.Error: the filter's and the store-broken one unwrap to
 UnknownAuthorityError, and the probe's wraps the original failure.
@@ -69,7 +70,7 @@ The veto applies regardless of VerifyOptions.KeyUsages.
  
 +	// Drop every chain with a cert, or the anchor it reaches, that ca-certs
 +	// denies; none left is denied.
-+	candidateChains, err = compiledTrustFilterDeniedIn(ct, c, candidateChains)
++	candidateChains, err = compiledTrustFilterDeniedIn(ct, c, candidateChains, opts.DNSName)
 +	if err != nil {
 +		return nil, err
 +	}
