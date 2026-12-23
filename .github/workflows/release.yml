@@ -31,6 +31,10 @@ on:
         description: "Cut a local -mavericks.(N+1) release for the current upstream version"
         type: boolean
         default: false
+      reconcile:
+        description: "Set by the nightly reconcile backstop; decided like a push (release-decision.sh)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -574,10 +578,17 @@ jobs:
       release-mode: ${{ needs.version-check.outputs.mode }}
       artifact: golang-go${{ needs.version-check.outputs.line }}
 
+  retry:
+    needs: [version-check, publish]
+    if: always() && (needs.publish.result == 'failure' || (needs.publish.result == 'skipped' && needs.version-check.outputs.publish == 'yes'))
+    permissions: { contents: read, actions: write }
+    uses: Mavergreen/shipyard/.github/workflows/retry-release.yml@v1
+    with: { version: "${{ needs.version-check.outputs.version }}", publish-result: "${{ needs.publish.result }}", publishing: "${{ needs.version-check.outputs.publish }}" }
+
   required:
     name: required (release)
     if: always()
-    needs: [version-check, build, on-mavericks, modern-smoke, scan, publish]
+    needs: [version-check, build, on-mavericks, modern-smoke, scan, publish, retry]
     runs-on: ubuntu-latest
     steps:
       - uses: Mavergreen/shipyard/.github/actions/required-gate@v1
