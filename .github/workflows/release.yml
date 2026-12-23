@@ -105,7 +105,18 @@ jobs:
           get() { sed -n "s/^$1=//p" "$RUNNER_TEMP/decision"; }
           full="$(get version)"; rel="$(get publish)"; mode="$(get mode)"
           [ -n "$full" ] || { echo "::error::release-decision.sh derived no version"; exit 1; }
-          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product "go$line" --version "$full" --sha "$GITHUB_SHA" --mode "$mode" --publishing "$rel"
+          # spec: mavergreen-conventions SKILL.md "Every published version adds a release-notes/next/changes/<slug>" --
+          #       a pull request is held to what main's push would decide for its merge commit (release-decision.sh
+          #       --as-main): notes are required when merging it publishes; elsewhere the flag is empty, so unset
+          v="$full"; m="$mode"; if_merged=""
+          if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+            sh "$SHIPYARD_SCRIPTS/release-decision.sh" --product "go$line" --repo "$GITHUB_REPOSITORY" --as-main > "$RUNNER_TEMP/as-main"
+            echo "::notice title=as-main decision::$(tr '\n' ' ' < "$RUNNER_TEMP/as-main")"
+            am() { sed -n "s/^as_main_$1=//p" "$RUNNER_TEMP/as-main"; }
+            v="$(am version)"; m="$(am mode)"; if_merged="$(am publish)"
+          fi
+          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product "go$line" --version "$v" --sha "$GITHUB_SHA" --mode "$m" \
+            --publishing "$rel" --if-merged-publishes "$if_merged"
           echo "line $line -> $full (mode=$mode publish=$rel)"
           { echo "line=$line"; echo "version=$full"; echo "mode=$mode"; echo "publish=$rel"; } >> "$GITHUB_OUTPUT"
 
