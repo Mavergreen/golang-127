@@ -2,24 +2,24 @@
 
 Everything baked into the shipped `.pkg`s, and how a change to it reaches a release. An
 *ingredient* is an input to the product; the *own upstream* is the thing this repo exists to
-port. An own-upstream bump cuts `<upstream>-mavericks.1`; an ingredient bump cuts a
-`-mavericks.(N+1)` repackage of the same upstream, via
-`.github/workflows/repackage-on-ingredient-bump.yml`.
+port. The release is the declared state below: `release.yml`'s push asks shipyard's
+`release-decision.sh`, so an own-upstream bump cuts `<upstream>-mavericks.1`, and an ingredient bump
+or a change to this repo's own code cuts a `-mavericks.(N+1)` repackage of the same upstream.
 
 | Ingredient | Pinned in | Renovate | On a bump |
 |---|---|---|---|
 | Go source (own upstream) | `UPSTREAM_VERSION` | ✅ `golang-version` datasource, **capped to this line** (`<1.28`), patch-automerged | `release.yml` on push to main cuts `-mavericks.1` |
-| Recaulk (librecaulk.a, prebuilt) | `components/recaulk/version` | ✅ shipyard preset (github-releases on Mavergreen/recaulk) | watched path → repackage dispatched |
-| golang-port (the trust overlay and the build chain) | `components/golang-port/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/golang-port, tags `v*`) | watched path → repackage dispatched |
-| clang22 (compiles and links everything; both pkgs require it) | `components/clang22/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/clang-22) | watched path → repackage dispatched |
+| Recaulk (librecaulk.a, prebuilt) | `components/recaulk/version` | ✅ shipyard preset (github-releases on Mavergreen/recaulk) | declared state → the push publishes N+1 |
+| golang-port (the trust overlay and the build chain) | `components/golang-port/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/golang-port, tags `v*`) | declared state → the push publishes N+1 |
+| clang22 (compiles and links everything; both pkgs require it) | `components/clang22/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/clang-22) | declared state → the push publishes N+1 |
 | longboat (CI only: `on-mavericks` installs it in the 10.9 guest and runs `longboat sdk install 10.9`, because clang22's preinstall requires sdk10-9; nothing of it ships) | `components/longboat/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/longboat, `YYYYMMDD.N` versioning) | not a watched path: a bump re-runs CI and releases nothing |
 | ca-certs (CI only: `on-mavericks` installs it at this pin in the 10.9 guest before the native pkg, and `modern-smoke` with install@v1 `products:` installs `3.135.0-mavericks.3` before the cross pkg, because both pkgs require `ca-certs>=3.135.0-mavericks.3`, a floor golang-port's `build/package.sh` sets, and the cross pkg's install proves the floor; nothing of it ships) | `components/ca-certs/version` | ✅ `renovate.json` customManager (github-releases on Mavergreen/ca-certs) | not a watched path: a bump re-runs CI and releases nothing |
 | Bootstrap Go (builds the toolchain) | `go-version: '1.27.x'` on `actions/setup-go` in `.github/workflows/release.yml` | ✅ github-actions `uses-with`, **capped to this line** (`<1.28`) | `release.yml` is not a watched path, so cut the repackage deliberately |
 | MacOSX10.9 SDK, Sparkle framework | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` is a *moving* tag, so content moves without any path changing (see below) |
 
 Not ingredients: `patches/` (the hook patches) and `line.env`'s cross floor (`CROSS_MIN_OS`) are this repo's own recipe, not
-something Renovate drives. A change to `patches/` is a repackage you cut deliberately (`workflow_dispatch` with
-`local_release=true`); `line.env` is a watched path, so a change there dispatches its repackage itself.
+something Renovate drives. `line.env` is in the declared state and `patches/` is own code, so a change to either
+changes the bytes users get and its push publishes a `-mavericks.(N+1)` repackage (what changes shipped bits releases).
 
 ## Why the bootstrap Go is capped to this line
 
@@ -36,6 +36,9 @@ repo.
 
 So it is capped `<1.27` like the line itself, and still tracked within it: 1.26.x bootstrap updates
 land normally. Raising the cap is the same deliberate act as creating a new line repo.
+
+The bootstrap Go is not in the declared state, so a bootstrap bump alone publishes nothing: Go builds are
+bootstrap-independent by design (UNVERIFIED for this port). Revisit if build-equivalence ever shows bootstrap-dependent bytes.
 
 ## Why `shipyard@v1` is a blind spot
 
@@ -74,3 +77,11 @@ Go also reads format 3 host denials with golang-port 4.0.0. Rebuild applications
 ## Versioning
 
 - port
+
+## Declared state
+
+- upstream: UPSTREAM_VERSION
+- recaulk: components/recaulk/version
+- golang-port: components/golang-port/version
+- clang22: components/clang22/version
+- cross-floor: line.env

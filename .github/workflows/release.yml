@@ -3,8 +3,9 @@ name: release
 # Builds BOTH of this line's products, and the Linux cross archive, on ubuntu-latest through golang-port's
 # build chain (build/port.sh resolves the pinned port). The version is the declared port scheme's, derived
 # once by shipyard's release-version.sh in version-check. Two entry points:
-#   - push to main   : build; if the current upstream (UPSTREAM_VERSION) has no release yet,
-#                       auto-cut <upstream>-mavericks.1
+#   - push to main   : build; shipyard's release-decision.sh publishes when the declared state (INGREDIENTS.md)
+#                       has no release yet: a new upstream cuts <upstream>-mavericks.1, and a moved ingredient
+#                       or own code (patches/) cuts <upstream>-mavericks.(N+1)
 #   - workflow_dispatch with local_release=true : cut a local <upstream>-mavericks.(N+1) repackage
 # Products:
 #   - native (runs on 10.9): amd64/min-10.9 toolchain + x86_64 Sparkle updater + 10.9.5 floor
@@ -80,12 +81,14 @@ jobs:
           fetch-depth: 0   # the version counts existing <upstream>-mavericks.* tags
       - name: Install mavericks-shipyard
         uses: Mavergreen/shipyard/.github/actions/install@v1
-      # spec: mavergreen-conventions SKILL.md "Versioning" -- port: auto keeps the current N and publishes only an upstream
-      #       with no tag yet; local (a local_release dispatch) cuts N+1. Only main publishes, from a push or a dispatch.
+      # spec: mavergreen-conventions SKILL.md "A release is a declared state, not an event" -- release-decision.sh makes the
+      #       family's one publish decision: only main publishes; a person's local_release=true dispatch cuts N+1
+      #       ungated; a push publishes when release-needed.sh --own-code says the declared state has no release
       - name: Derive and check the version
         id: p
         env:
           LOCAL_RELEASE: ${{ inputs.local_release }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           # One line, asserted -- not assumed. lines/ is retired: a second line belongs in its own repo.
@@ -93,12 +96,11 @@ jobs:
           [ ! -d lines ] || { echo "::error::lines/ is retired -- a second line belongs in its own repo"; exit 1; }
           line="$(tr -d '[:space:]' < UPSTREAM_VERSION | sed -n 's/^\([0-9]*\)\.\([0-9]*\)\..*$/\1\2/p')"
           [ -n "$line" ] || { echo "::error::cannot derive the Go line from UPSTREAM_VERSION"; exit 1; }
-          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
-          full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product "go$line" --mode "$mode")"
-          rel=yes
-          [ -z "$(git tag --list "$full")" ] || rel=no
-          [ "$GITHUB_REF_NAME" = main ] || rel=no
-          [ "$GITHUB_EVENT_NAME" = push ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || rel=no
+          sh "$SHIPYARD_SCRIPTS/release-decision.sh" --product "go$line" --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/decision"
+          echo "::notice title=release decision::$(tr '\n' ' ' < "$RUNNER_TEMP/decision")"
+          get() { sed -n "s/^$1=//p" "$RUNNER_TEMP/decision"; }
+          full="$(get version)"; rel="$(get publish)"; mode="$(get mode)"
+          [ -n "$full" ] || { echo "::error::release-decision.sh derived no version"; exit 1; }
           sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product "go$line" --version "$full" --sha "$GITHUB_SHA" --mode "$mode" --publishing "$rel"
           echo "line $line -> $full (mode=$mode publish=$rel)"
           { echo "line=$line"; echo "version=$full"; echo "mode=$mode"; echo "publish=$rel"; } >> "$GITHUB_OUTPUT"
@@ -179,8 +181,8 @@ jobs:
       - name: Run the repo's tests
         run: sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh"
 
-      # The pin list the notes describe is derived from the repackage caller's own paths; fail if
-      # that declaration resolves to nothing (a typo'd glob means no repackage AND no notes).
+      # The pin list the notes describe is INGREDIENTS.md's Declared state; fail if an entry resolves
+      # to nothing (a typo'd path means a move that publishes nothing AND no notes).
       - name: Guard the ingredient pin declaration
         run: sh "$SHIPYARD_SCRIPTS/check-ingredient-pins.sh"
 
@@ -297,6 +299,8 @@ jobs:
             --tag "${{ steps.ver.outputs.tag }}" --version "$VER" \
             --product Go --line "$LINE" --min-os 10.9.5 \
             --out dist/RELEASE_NOTES.md
+          digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
+          sh "$SHIPYARD_SCRIPTS/release-state-record.sh" --notes-file dist/RELEASE_NOTES.md --digest "$digest"
 
       - name: EdDSA-sign both .pkgs + generate both Sparkle appcasts
         if: needs.version-check.outputs.publish == 'yes'
